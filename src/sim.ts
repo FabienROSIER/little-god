@@ -23,6 +23,7 @@ export type Site = Point & {
   kind: Kind;
   stock: number;
   fire: number;
+  ruinsUntil?: number;
   built: number;
   tier: number;
 };
@@ -58,6 +59,10 @@ export type State = {
   serial: number;
   tutorial: number;
   casts: number;
+  favors?: number;
+  answeredAt?: number;
+  recovery?: number;
+  surge?: number;
 };
 export function note(s: State, msg: string) {
   s.log.unshift(msg);
@@ -137,7 +142,15 @@ export function create(seed: number): State {
 export const belief = (s: State) =>
   s.people.reduce((v, p) => v + p.faith, 0) / Math.max(1, s.people.length);
 export function effect(s: State, i: number, q: Point) {
-  const near = s.sites.filter((b) => dist(b, q) < (i === 5 ? 2.45 : 3.3));
+  const near = s.sites.filter(
+    (b) => b.stock >= 0 && dist(b, q) < (i === 5 ? 2.45 : 3.3),
+  );
+  const fires = near.filter((b) => b.fire);
+  const before = s.sites.length;
+  const drought = s.dry > 0;
+  const stores = s.food;
+  let damaged = 0,
+    blessed = 0;
   if (i === 0) s.dry = 0;
   if (i === 1 || i === 2) {
     for (let j = 0; j < (i === 1 ? 10 : 1); j++) {
@@ -150,51 +163,107 @@ export function effect(s: State, i: number, q: Point) {
       )
         add(s, i === 1 ? "Arbre" : "Verger", x, z);
     }
-    if (i === 2) s.food += 18;
+    if (i === 2) s.food = Math.min(70 + s.level * 70, s.food + 18);
   }
   for (const b of near) {
     if (i === 0) b.fire = 0;
     if (i <= 1 && b.stock >= 0) b.stock = Math.min(15, b.stock + 5);
     if (i === 4 && b.stock >= 0 && dist(b, q) < 1.55 && b.kind !== "Roche") {
-      b.fire = 90;
+      damaged++;
+      b.fire = 125;
       b.built = Math.max(0.08, b.built - 0.28);
     }
     if (i === 5 && b.stock >= 0) {
       b.fire = 0;
+      damaged++;
+      if (house(b)) {
+        b.ruinsUntil = s.t + 290;
+        s.wood = Math.floor(s.wood * 0.66);
+        s.stone = Math.floor(s.stone * 0.7);
+        s.food = Math.floor(s.food * 0.6);
+      }
       b.built = 0.02;
       b.stock = 0;
     }
-    if (i === 6 && b.fire) {
-      b.fire = 0;
+  }
+  if (i === 6) {
+    for (const b of fires) b.fire = 0;
+    for (const b of fires) {
       const next = s.sites.find(
         (c) =>
-          c.stock >= 0 && c.x > b.x && dist(c, b) < 2.6 && c.kind !== "Roche",
+          c.stock >= 0 &&
+          c.x > b.x &&
+          !fires.includes(c) &&
+          dist(c, b) < 2.6 &&
+          c.kind !== "Roche",
       );
-      if (next) next.fire = 80;
+      if (next) next.fire = 95;
     }
+    s.surge = s.t + 230;
+  }
+  if (
+    damaged &&
+    s.sites.some((b) => (house(b) && b.fire) || (b.ruinsUntil ?? 0) > s.t)
+  ) {
+    s.recovery = s.t + (i === 5 ? 660 : 240);
+    s.birth = Math.max(s.birth, s.recovery);
   }
   for (const p of s.people)
     if (dist(p, q) < 4) {
-      if (i === 3) p.bless = 350;
+      if (i === 3) {
+        p.bless = 350;
+        p.fatigue = Math.max(0, p.fatigue - 50);
+        blessed++;
+      }
       if (i === 4 || i === 5) {
         p.fear = 55;
         p.hunger += i === 5 ? 55 : 15;
       }
-      p.faith = Math.max(0, Math.min(100, p.faith + (i === 5 ? -20 : 9)));
+      p.faith = Math.max(
+        0,
+        Math.min(100, p.faith + (i === 5 ? -35 : i === 4 ? -12 : 9)),
+      );
     }
-  note(
-    s,
-    powers[i] +
-      [
-        " · La terre boit",
-        " · La sève monte",
-        " · +18 vivres",
-        " · Travail accéléré",
-        " · Le ciel gronde",
-        " · La terre tremble",
-        " · Les flammes se déplacent",
-      ][i],
-  );
+  const result = [
+    fires.length
+      ? fires.length + " foyer(s) éteint(s)"
+      : drought
+        ? "Sécheresse terminée"
+        : "Réserves naturelles arrosées",
+    s.sites.length > before
+      ? "+" + (s.sites.length - before) + " arbres"
+      : "Ressources régénérées",
+    "+" + (s.food - stores) + " vivres",
+    blessed + " habitant(s) bénis · 35 s",
+    damaged + " départ(s) de feu",
+    damaged +
+      " site(s) touché(s)" +
+      (stores > s.food ? " · −" + (stores - s.food) + " vivres" : ""),
+    "Transport accéléré · 23 s",
+  ][i];
+  note(s, powers[i] + " · " + result);
+}
+// A request follows an actual shortage or a hazard. Only player actions earn favors.
+export function request(s: State) {
+  if (!s.people.length) return;
+  const fire = s.sites.find((b) => b.fire > 0 && b.stock >= 0);
+  if (fire) return { i: 0, message: "Éteindre le feu", target: fire };
+  if (s.dry) return { i: 0, message: "Mettre fin à la sécheresse" };
+  if (s.food < s.people.length * 2)
+    return { i: 2, message: "Apporter des vivres" };
+  if ((s.answeredAt ?? -800) + 700 > s.t) return;
+  if (
+    s.glory >= unlock[3] &&
+    s.people.some((p) => p.job === "Construit" && !p.bless)
+  )
+    return { i: 3, message: "Bénir les bâtisseurs" };
+  if (s.wood < 9) return { i: 1, message: "Faire pousser des arbres" };
+  if (
+    s.glory >= unlock[6] &&
+    s.people.some((p) => p.carry) &&
+    !(s.surge && s.surge > s.t)
+  )
+    return { i: 6, message: "Accélérer le transport" };
 }
 export function cast(s: State, i: number, q: Point) {
   if (
@@ -204,13 +273,66 @@ export function cast(s: State, i: number, q: Point) {
     height(s.seed, q.x, q.z) < 0.1
   )
     return false;
+  if (i === 3 && !s.people.some((p) => dist(p, q) < 4)) return false;
+  if (i === 2 && s.food >= 70 + 70 * s.level) return false;
+  const wish = request(s),
+    count = s.sites.length;
   s.energy -= costs[i];
   s.casts++;
   effect(s, i, q);
+  if (
+    wish?.i === i &&
+    (!wish.target || !wish.target.fire) &&
+    (i !== 1 || count < s.sites.length) &&
+    (i !== 3 ||
+      s.people.some((p) => p.job === "Construit" && p.bless === 350)) &&
+    (s.answeredAt ?? -150) + 150 <= s.t
+  ) {
+    s.answeredAt = s.t;
+    s.favors = (s.favors ?? 0) + 1;
+    s.glory += 8;
+    s.birth = Math.max(s.t, s.birth - 110);
+    note(s, "Prière exaucée · +8 ferveur");
+  }
   return true;
 }
 const house = (b: Site) => ["Maison", "Champ", "Sanctuaire"].includes(b.kind);
-function work(s: State, p: Person) {
+// Slide around hut footprints. Only completed structures obstruct workers.
+function walk(
+  p: Person,
+  x: number,
+  z: number,
+  speed: number,
+  buildings: Site[],
+  goal?: Site,
+) {
+  const dx = x - p.x,
+    dz = z - p.z,
+    d = Math.hypot(dx, dz);
+  let vx = dx / d,
+    vz = dz / d;
+  for (const b of buildings) {
+    if (b === goal) continue;
+    const u = b.x - p.x,
+      v = b.z - p.z,
+      along = u * vx + v * vz,
+      side = v * vx - u * vz;
+    if (along <= 0 || along >= d || along > 1.35 || Math.abs(side) > 0.94)
+      continue;
+    const sign = side >= 0 ? 1 : -1;
+    const shift = sign * (1.04 - Math.abs(side));
+    const len = Math.hypot(along, shift);
+    const forward = along / len,
+      offset = shift / len;
+    const tx = forward * vx + offset * vz;
+    vz = forward * vz - offset * vx;
+    vx = tx;
+    break;
+  }
+  p.x += vx * speed;
+  p.z += vz * speed;
+}
+function work(s: State, p: Person, buildings: Site[]) {
   p.hunger += 0.09;
   p.fatigue += 0.074;
   if (p.bless) p.bless--;
@@ -232,26 +354,26 @@ function work(s: State, p: Person) {
     p.wait--;
     return;
   }
-  const speed = p.bless ? 0.22 : 0.115;
+  const speed =
+    (p.bless ? 0.22 : 0.115) * (p.carry && (s.surge ?? 0) > s.t ? 1.8 : 1);
   if (p.carry) {
     const x = ((p.name.charCodeAt(0) % 5) - 2) * 0.52,
       z = 1.6 + (p.name.length % 4) * 0.35,
       d = Math.hypot(x - p.x, z - p.z);
     p.job = "Rapporte la récolte";
     if (d > speed) {
-      p.x += ((x - p.x) * speed) / d;
-      p.z += ((z - p.z) * speed) / d;
+      walk(p, x, z, speed, buildings);
       return;
     }
     if (p.carry === "Arbre") s.wood += 2;
     else if (p.carry === "Roche") s.stone += 2;
-    else s.food += s.dry ? 2 : 5;
+    else s.food += s.dry ? 1 : p.bless ? 6 : 3;
     p.carry = undefined;
     p.wait = 10;
     return;
   }
   let b = s.sites[p.target];
-  if (!b || b.fire || (!house(b) && b.stock < 1)) {
+  if (!b || b.fire || (b.ruinsUntil ?? 0) > s.t || (!house(b) && b.stock < 1)) {
     let best = Infinity;
     p.target = -1;
     const want =
@@ -263,7 +385,8 @@ function work(s: State, p: Person) {
             ? "Arbre"
             : "Roche";
     for (const [id, c] of s.sites.entries()) {
-      if (c.fire || (!house(c) && c.stock < 1)) continue;
+      if ((c.ruinsUntil ?? 0) > s.t || c.fire || (!house(c) && c.stock < 1))
+        continue;
       const priority =
         house(c) && c.built < 1 && p.fatigue < 85 && s.food > 3
           ? 0
@@ -293,15 +416,14 @@ function work(s: State, p: Person) {
           Champ: "Moissonne",
           Sanctuaire: "Prie",
         }[b.kind];
-  if (d > 0.64) {
-    p.x += ((b.x - p.x) * speed) / d;
-    p.z += ((b.z - p.z) * speed) / d;
+  if (d > (house(b) ? 1.05 : 0.64)) {
+    walk(p, b.x, b.z, speed, buildings, b);
     return;
   }
   p.wait = p.bless ? 10 : 23;
   p.target = -1;
   if (house(b) && b.built < 1) {
-    b.built = Math.min(1, b.built + 0.1);
+    b.built = Math.min(1, b.built + (p.bless ? 0.16 : 0.068));
     if (b.built === 1)
       note(s, b.kind === "Maison" ? "Maison achevée !" : b.kind + " achevé !");
   } else if (b.kind === "Maison") {
@@ -328,10 +450,13 @@ function develop(s: State) {
     s.people.length &&
     s.people.length < Math.min(60, capacity) &&
     s.food > s.people.length * 2 &&
-    s.t >= s.birth
+    s.t >= s.birth &&
+    (s.recovery ?? 0) <= s.t &&
+    !s.dry
   ) {
     populate(s, 1);
-    s.birth = s.t + 350;
+    const boosted = s.people.some((p) => p.bless > 0);
+    s.birth = s.t + (boosted ? 245 : 350) + (s.dry ? 180 : 0);
     s.food -= 3;
     note(s, s.people.at(-1)!.name + " est né(e) !");
   }
@@ -395,7 +520,11 @@ function develop(s: State) {
 }
 export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
   s.t++;
-  if (s.dry) s.dry--;
+  if (s.dry) {
+    s.dry--;
+    if (s.t % 50 === 0)
+      s.food = Math.max(0, s.food - Math.ceil(s.people.length * 0.38));
+  }
   const f = belief(s);
   s.energy = Math.min(100, s.energy + 0.055 + f * 0.0015);
   s.glory += (f * s.people.length) / 18000;
@@ -415,7 +544,14 @@ export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
         );
         if (c) c.fire = 75;
       }
-      if (!b.fire && !house(b)) b.stock = 0;
+      if (!b.fire) {
+        if (!house(b)) b.stock = 0;
+        else {
+          b.ruinsUntil = s.t + 180;
+          s.food = Math.floor(s.food * 0.65);
+          note(s, b.kind + " en ruines · vivres perdus");
+        }
+      }
     }
     if (!house(b) && b.stock >= 0 && !b.fire) {
       b.stock = Math.min(12, b.stock + (s.dry ? 0.001 : 0.009));
@@ -424,7 +560,10 @@ export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
     if (b.kind === "Champ" && b.built === 1 && !s.dry && s.t % 90 === 0)
       s.food += 3;
   }
-  for (const p of s.people) work(s, p);
+  const buildings = s.sites.filter(
+    (b) => house(b) && b.kind !== "Champ" && b.built === 1,
+  );
+  for (const p of s.people) work(s, p, buildings);
   if (s.t % 10 === 0) {
     const cap = 35 + s.level * 35;
     s.wood = Math.min(s.wood, cap);
@@ -440,8 +579,11 @@ export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
   if (s.t >= s.event) {
     s.event = s.t + 550 + Math.floor(random(s) * 450);
     const i = Math.floor(random(s) * 5),
-      q = s.sites[Math.floor(random(s) * s.sites.length)];
-    if (i === 0) s.dry = 430;
+      targets = s.sites.filter(
+        (b) => b.stock >= 0 && b.kind !== "Roche" && b.built === 1,
+      ),
+      q = targets[Math.floor(random(s) * targets.length)] ?? s.sites[0];
+    if (i === 0) s.dry = 540;
     if (i === 1 || i === 2) {
       effect(s, 4, q);
       fx(4, q);
@@ -453,7 +595,7 @@ export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
     if (i === 3) s.food = Math.floor(s.food * 0.45);
     if (i === 4) {
       s.food += 30;
-      s.birth = s.t;
+      s.birth = Math.max(s.t, s.recovery ?? 0);
     }
     note(
       s,

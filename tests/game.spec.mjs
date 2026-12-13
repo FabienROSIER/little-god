@@ -114,6 +114,15 @@ for (const [name, width, height] of [
       await page.reload();
       await page.click("#resume");
       await capture("crepuscule");
+      await page.click("#home");
+      await expect(page.locator("#home")).toHaveAttribute(
+        "aria-label",
+        "Recentrer",
+      );
+      await page.waitForTimeout(1400);
+      await capture("quartiers");
+      await page.click("#home");
+      await page.waitForTimeout(1400);
       await page.click("#options");
       await page.getByText("Observer sans interface").click();
       await expect(page.locator("nav")).toBeHidden();

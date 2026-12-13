@@ -4,6 +4,7 @@ import {
   cast,
   tick,
   belief,
+  request,
   powers,
   costs,
   unlock,
@@ -45,10 +46,18 @@ function tap(q: Point, pick?: Person | Site) {
   if (title || pause || dialog.open) return;
   if (power !== -1) {
     if (!cast(s, power, pick ?? q)) {
-      say("Visez la terre ferme avec assez d’énergie");
+      say(
+        power === 3
+          ? "Visez un groupe d’habitants"
+          : power === 2 && s.food >= 70 + 70 * s.level
+            ? "Grenier plein"
+            : "Visez la terre ferme",
+      );
+      hud();
       return;
     }
     burst(power, pick ?? q);
+    say(s.log[0]);
     power = -1;
     if (s.tutorial === 0) s.tutorial = 1;
   } else {
@@ -112,7 +121,7 @@ el("#close").onclick = () => dialog.close();
 function settings() {
   modal(
     "Réglages",
-    "Glissez pour tourner · Pincez pour zoomer\nDeux doigts ou clic droit pour déplacer\nEn observation, touchez l’île pour revenir.",
+    "Glissez pour tourner · Pincez pour zoomer\nDeux doigts ou clic droit pour déplacer\n⊕ Vue du village · ⌖ Vue de l’île\nEn observation, touchez l’île pour revenir.",
     [
       [
         "Observer sans interface",
@@ -162,8 +171,34 @@ function settings() {
   );
 }
 el("#options").onclick = settings;
-el("#home").onclick = game.home;
-el("#journal").onclick = () => modal("Chroniques", s.log.join("\n"));
+el("#home").onclick = () => {
+  game.toggle();
+  hud();
+};
+el("#journal").onclick = () => {
+  const wish = request(s);
+  modal(
+    "Chroniques",
+    (wish
+      ? "Prière · " +
+        wish.message +
+        ((s.answeredAt ?? -150) + 150 <= s.t ? " (+8 ferveur)" : "") +
+        "\n\n"
+      : "") + s.log.join("\n"),
+    wish
+      ? [
+          [
+            "Choisir · " + powers[wish.i],
+            () => {
+              dialog.close();
+              power = -1;
+              buttons[wish.i].click();
+            },
+          ],
+        ]
+      : [],
+  );
+};
 el("#village").onclick = () =>
   modal(
     levels[s.level - 1],
@@ -171,7 +206,8 @@ el("#village").onclick = () =>
 ${s.people.length} habitants · ${s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length} maisons
 Vivres ${s.food} · Bois ${s.wood} · Pierre ${s.stone}
 Croyance ${Math.round(belief(s))} % · Ferveur ${Math.floor(s.glory)}
-9 bois et 4 pierres par chantier. Chaque maison améliorée accueille davantage de familles.
+Prières exaucées · ${s.favors ?? 0}
+${(s.recovery ?? 0) > s.t ? "Naissances suspendues · " + Math.ceil((s.recovery! - s.t) / 10) + " s" : s.dry ? "La sécheresse suspend les naissances." : "9 bois et 4 pierres par chantier."} Chaque maison améliorée accueille davantage de familles.
 ${s.level < 5 ? "Objectif · " + (2 + s.level) + " maisons pour atteindre " + levels[s.level] : "Votre cité sacrée rayonne !"}`,
   );
 el("#pause").onclick = () => {
@@ -195,6 +231,15 @@ const paths = [
   "M15 1L3 14H11L8 23L22 9H14Z",
   "M2 13L16 2L14 7L23 2L18 10L22 9L13 21M15 16A6 6 0 1 1 3 16A6 6 0 1 1 15 16M6 15L8 13",
   "M2 8H14A3 3 0 1 0 11 5M3 12H20A2 2 0 1 0 18 10M5 16H14A3 3 0 1 1 11 19",
+];
+const guide = [
+  "Éteint les feux et combat la sécheresse",
+  "Plante des arbres sur les terres libres",
+  "Ajoute 18 vivres et crée un verger",
+  "Accélère le travail à proximité",
+  "Enflamme la zone ciblée",
+  "Détruit les bâtiments et les réserves",
+  "Accélère le transport et déplace le feu",
 ];
 const buttons = powers.map((name, i) => {
   const b = document.createElement("button");
@@ -222,6 +267,10 @@ const buttons = powers.map((name, i) => {
 });
 const hint = el("#hint");
 hint.onclick = () => {
+  if (pause) {
+    el("#pause").click();
+    return;
+  }
   if (!s.people.length) {
     populate(s, 8);
     s.food += 25;
@@ -248,6 +297,13 @@ el("#stats").innerHTML = symbols
   )
   .join("");
 function hud() {
+  const close = game.wide();
+  el("#home").textContent = close ? "⊕" : "⌖";
+  el("#home").setAttribute(
+    "aria-label",
+    close ? "Voir le village" : "Recentrer",
+  );
+
   el("#village").textContent = "✦ " + levels[s.level - 1] + " " + s.level;
   const values = [
     s.people.length,
@@ -260,7 +316,19 @@ function hud() {
     const label = el("#stats").children[i].lastElementChild!;
     if (label.textContent !== String(v)) label.textContent = String(v);
   });
-  el("#journal").textContent = (s.dry ? "☀ Sécheresse · " : "") + s.log[0];
+  const wish = request(s);
+  const journal = el("#journal");
+  journal.classList.toggle("wish", !!wish);
+  const countdown = wish?.target?.fire ?? s.dry;
+  journal.textContent = wish
+    ? "✦ " +
+      wish.message +
+      (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
+    : s.log[0];
+  if (focus && ("name" in focus ? !s.people.includes(focus) : focus.stock < 0))
+    focus = undefined;
+  game.highlight(focus ?? wish?.target);
+
   el("#energy span").style.width = s.energy + "%";
   el("#energy b").textContent = "ϟ " + Math.floor(s.energy) + " / 100";
   hint.textContent = !s.people.length
@@ -270,15 +338,19 @@ function hud() {
       : performance.now() < until
         ? message
         : power >= 0
-          ? powers[power] + " · Touchez le sol ou annulez ici ×"
-          : ([
-              "Choisissez un pouvoir puis touchez l’île  ×",
-              "Touchez un habitant ou une maison  ×",
-              "Aidez le village à bâtir trois maisons  ×",
-            ][s.tutorial] ?? "");
+          ? powers[power] + " · " + guide[power] + "  ×"
+          : s.t > 350
+            ? ""
+            : ([
+                "Choisissez un pouvoir puis touchez l’île  ×",
+                "Touchez un habitant ou une maison  ×",
+                "Aidez le village à bâtir trois maisons  ×",
+              ][s.tutorial] ?? "");
   buttons.forEach((b, i) => {
     const locked = s.glory < unlock[i];
     b.className = locked ? "locked" : power === i ? "active" : "";
+    b.classList.toggle("wanted", wish?.i === i && power < 0);
+    b.classList.toggle("empty", !locked && s.energy < costs[i]);
     b.querySelector("small")!.textContent = locked
       ? "✦ " + unlock[i]
       : "ϟ " + costs[i];
@@ -293,7 +365,7 @@ function hud() {
 Faim ${Math.floor(p.hunger)} % · Fatigue ${Math.floor(p.fatigue)} %
 Croyance ${Math.floor(p.faith)} % ${p.bless ? "✦ Béni(e)" : ""}`
         : `${p.kind} · Niveau ${p.tier}   ×
-${p.fire ? "En feu !" : p.built < 1 ? "Construction " + Math.floor(p.built * 100) + " %" : ["Maison", "Champ", "Sanctuaire"].includes(p.kind) ? "En activité" : "Réserve " + Math.floor(p.stock)}`;
+${p.fire ? "En feu · " + Math.ceil(p.fire / 10) + " s" : (p.ruinsUntil ?? 0) > s.t ? "Ruines · reprise dans " + Math.ceil((p.ruinsUntil! - s.t) / 10) + " s" : p.built < 1 ? "Construction " + Math.floor(p.built * 100) + " %" : ["Maison", "Champ", "Sanctuaire"].includes(p.kind) ? "En activité" : "Réserve " + Math.floor(p.stock)}`;
   }
 }
 setInterval(persist, 20000);
@@ -340,7 +412,7 @@ function frame(now: number) {
       ui = now;
     }
   }
-  game.render(dt, title, stopped);
+  game.render(dt, title, stopped, !title && !el("main").hidden);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

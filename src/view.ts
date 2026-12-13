@@ -53,7 +53,11 @@ export function view(
     slow = 0;
   const clamp = (v: number, l: number, h: number) =>
     Math.max(l, Math.min(v, h));
+  let overview = true,
+    transition = false;
   function resize() {
+    if (overview) span = Math.max(23, (21 * innerHeight) / innerWidth);
+
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
     renderer.setSize(innerWidth, innerHeight, false);
   }
@@ -74,6 +78,8 @@ export function view(
     drag = false;
   const point = (e: PointerEvent) => ({ x: e.clientX, z: e.clientY });
   function pan(dx: number, dy: number) {
+    overview = false;
+    transition = false;
     const c = Math.cos(angle),
       v = Math.sin(angle);
     cx = clamp(cx + (span * (-dx * c + dy * v)) / innerHeight, -9, 9);
@@ -93,6 +99,7 @@ export function view(
       dx = p.x - old.x,
       dy = p.z - old.z;
     if (Math.hypot(p.x - start.x, p.z - start.z) > 7) drag = true;
+    if (drag) transition = false;
     if (pointers.size === 2) {
       const other = [...pointers.values()].find((v) => v !== old)!;
       span = clamp(
@@ -162,24 +169,64 @@ export function view(
     if (document.querySelector("dialog[open]")) return;
     if (e.key === "ArrowLeft") angle += 0.14;
     if (e.key === "ArrowRight") angle -= 0.14;
+    if (["ArrowUp", "ArrowDown", "-", "+"].includes(e.key)) {
+      overview = false;
+      transition = false;
+    }
     if (e.key === "ArrowUp" || e.key === "+") span = Math.max(4, span * 0.88);
     if (e.key === "ArrowDown" || e.key === "-")
       span = Math.min(48, span * 1.14);
   });
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onwheel = (e) => {
+    overview = false;
+    transition = false;
     e.preventDefault();
     span = clamp(span * Math.exp(e.deltaY * 0.0012), 4, 44);
   };
   function home() {
+    overview = true;
+    transition = false;
     cx = cz = 0;
     angle = 0.05;
     tilt = 0.85;
     span = Math.max(23, (21 * innerHeight) / innerWidth);
   }
   home();
-  function render(dt: number, title: boolean, paused: boolean) {
+  let selected: Site | Person | undefined;
+  const halo = new T.Mesh(
+    new T.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({
+      color: 0xffe68d,
+      side: T.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    }),
+  );
+  scene.add(halo);
+  function render(dt: number, title: boolean, paused: boolean, ui: boolean) {
+    halo.visible = ui && !!selected;
+    if (selected && ui) {
+      const { x, z } = selected;
+      halo.position.set(x, height(s.seed, x, z) + 0.13, z);
+      halo.scale.setScalar(
+        ("name" in selected ? 0.48 : 1.26) + 0.06 * Math.sin(clock * 4),
+      );
+    }
     const aspect = innerWidth / innerHeight;
+    if (transition) {
+      const blend = 1 - Math.exp(-7 * dt);
+      const goal = overview
+        ? Math.max(23, 21 / aspect)
+        : Math.max(7.5, 6.6 / aspect);
+      span += (goal - span) * blend;
+      angle += (0.05 - angle) * blend;
+      tilt += ((overview ? 0.85 : 0.57) - tilt) * blend;
+      cx *= 1 - blend;
+      cz += ((overview ? 0 : 1) - cz) * blend;
+      if (Math.abs(span - goal) < 0.01) transition = false;
+    }
     if (!paused) clock += dt;
     if (!mode && dt > 0.038 && ratio > 0.9 && !paused && ++slow > 65) {
       ratio -= 0.25;
@@ -229,7 +276,8 @@ export function view(
     hearth.intensity = (1 - day) * (14 + Math.sin(clock * 4));
     water.uniforms.time.value = clock;
     water.uniforms.light.value = day;
-    update(s, clock, day < 0.49);
+    ground.material.color.setHex(s.dry ? 0xffbc69 : 0xffffff);
+    update(s, clock, day < 0.49, dt);
     fx.draw(paused ? 0 : dt);
     shadowTimer -= dt;
     if (shadowTimer <= 0) {
@@ -238,5 +286,17 @@ export function view(
     }
     renderer.render(scene, camera);
   }
-  return { render, fx, home, quality };
+  return {
+    render,
+    fx,
+    home,
+    quality,
+    toggle: () => {
+      angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+      overview = !overview;
+      transition = true;
+    },
+    wide: () => overview,
+    highlight: (p?: Site | Person) => (selected = p),
+  };
 }

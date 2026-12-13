@@ -19,15 +19,25 @@ export function island(scene: T.Scene, seed: number) {
           : h < 0.58
             ? 0xbdd756
             : h < 1.6
-              ? 0x83bf49
+              ? 0x81bf5a
               : h < 2.1
                 ? 0x599943
                 : h < 3
-                  ? 0x897563
+                  ? 0x806e67
                   : h < 4.2
-                    ? 0xa29785
+                    ? 0xa8998b
                     : 0xfff9e1,
     );
+    if (h > 0.58 && h < 1.6) {
+      const meadow =
+        0.5 +
+        0.25 * Math.sin(x * 1.1 + z * 0.64) +
+        0.25 * Math.cos(z * 1.54 - x * 0.43);
+      c.lerp(new T.Color(0xd0da57), meadow * 0.65);
+      const path = Math.abs(x - 0.42 * Math.sin(z * 1.25));
+      if (z > -1 && z < 6.85)
+        c.lerp(new T.Color(0xedbc73), 0.88 * Math.max(0, 1 - path / 0.78));
+    }
     c.multiplyScalar(
       0.94 + 0.08 * rnd() + 0.08 * Math.sin(2 * x + z) * Math.cos(1.7 * z),
     );
@@ -62,14 +72,19 @@ float hash(vec2 p){return fract(sin(dot(mod(p,100.),vec2(12.9898,78.233)))*43758
 void main(){
 float w=sin(p.x*2.+time)+sin(p.y*6.-time*2.+sin(p.x*3.))+sin(p.y*3.+time);
 float d=h+w*.035;
-vec3 c=mix(vec3(.026,.34,.52),vec3(.025,.69,.76),smoothstep(-10.,-1.,d));
+vec3 c=mix(vec3(.04,.25,.42),vec3(.025,.61,.72),smoothstep(-9.,-.8,d));
+float bands=sin(p.x*.45+p.y*1.1+sin(p.y*.54)+time*.3);
+c+=.019*bands;
+c+=vec3(.01,.07,.05)*smoothstep(-3.,-1.,d);
 c=mix(c,vec3(.42,.93,.84),smoothstep(-1.6,.05,d));
-c+=.022*w;
+c+=.008*w;
 float surf=sin(17.*d-time*2.);
 c+=vec3(.54,.37,.31)*(smoothstep(-.17,.01,d)+.64*smoothstep(.82,1.,surf)*smoothstep(-.85,-.06,d));
 vec2 g=p*vec2(1.6,6.);float k=hash(floor(g));
 float glint=(1.-smoothstep(.05,.4,length(fract(g)-.5)))*smoothstep(.88,1.,sin(k*70.+time*1.6))*step(.74,k);
-c+=glint*.49;
+c+=glint*.39;
+float ripple=sin(p.y*8.+sin(p.x*2.+time)+time*1.3)+sin(p.x*4.+p.y*11.-time);
+c+=vec3(.32,.33,.20)*smoothstep(1.75,2.,ripple)*smoothstep(-2.,-.3,d);
 gl_FragColor=vec4(c*mix(vec3(.16,.27,.5),vec3(1.),light),1.);}`,
   });
   scene.add(new T.Mesh(sea, water));

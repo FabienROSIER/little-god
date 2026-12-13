@@ -375,3 +375,76 @@ article {
 #stats i:last-child svg {
   fill: #ffdc91;
 }
+/* A single power tray keeps the ground visible between the controls. */
+nav {
+  border-radius: 29px;
+  gap: 2px;
+  background: linear-gradient(#123f4df0, #092633f5);
+  border: 1px solid #eacf8a9e;
+  padding: 4px 8px;
+}
+nav button,
+nav .locked {
+  background: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  border-radius: 22px;
+}
+nav button:not(.locked, .active) svg {
+  color: #7ee3ff;
+  filter: drop-shadow(0 1px 5px #5be3ff66);
+}
+nav button:nth-child(2):not(.active) svg {
+  color: #a7ef81;
+}
+nav button:nth-child(3):not(.active) svg {
+  color: #ffac78;
+}
+nav button.locked {
+  color: #9baeb7;
+}
+nav button.wanted,
+#journal.wish {
+  border: 1px solid #ffe39d;
+  background: linear-gradient(#67421e, #402711);
+  color: #fff2b1;
+}
+nav button.empty small {
+  color: #ff9579;
+}
+nav button.active {
+  box-shadow:
+    inset 0 2px #fff3bb,
+    0 0 12px #f4ba4e75;
+}
+#journal {
+  max-width: min(65vw, 310px);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#hint {
+  border: 0;
+  box-shadow: none;
+  border-radius: 20px;
+  line-height: 1.25;
+}
+#energy {
+  border-color: #b4edecad;
+  width: 148px;
+}
+#energy span {
+  background: linear-gradient(#36b6bd, #126b95);
+}
+@media (max-width: 550px) {
+  nav {
+    padding: 3px;
+    gap: 0;
+  }
+  nav button {
+    width: 13.6vw;
+  }
+  #hint {
+    font-size: 11px;
+  }
+}

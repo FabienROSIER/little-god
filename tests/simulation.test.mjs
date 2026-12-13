@@ -63,3 +63,37 @@ test("Coûts, ciblage, progression et interactions", () => {
   populate(s, 8);
   assert.equal(s.people.length, 8);
 });
+test("Répondre à un besoin réel donne de la ferveur, sans gaspiller une bénédiction", () => {
+  const s = create(42);
+  assert.ok(cast(s, 1, q));
+  assert.equal(s.favors, 1);
+  assert.equal(s.glory, 8);
+  s.glory = 50;
+  const before = s.energy;
+  assert.equal(cast(s, 3, { x: -5, z: -3 }), false);
+  assert.equal(s.energy, before);
+  s.t = 300;
+  s.dry = 420;
+  assert.ok(cast(s, 0, q));
+  assert.equal(s.dry, 0);
+  assert.equal(s.favors, 2);
+});
+test("La pluie préserve les réserves, les ruines persistent après sauvegarde", () => {
+  const s = create(42);
+  effect(s, 4, s.sites[0]);
+  const safe = structuredClone(s);
+  cast(safe, 0, safe.sites[0]);
+  for (let i = 0; i < 130; i++) {
+    tick(safe);
+    tick(s);
+  }
+  assert.ok(safe.food > s.food);
+  assert.ok(s.sites[0].ruinsUntil > s.t);
+  assert.equal(safe.sites[0].ruinsUntil, undefined);
+  effect(s, 5, s.sites[0]);
+  const loaded = JSON.parse(JSON.stringify(s));
+  for (let i = 0; i < 280; i++) tick(loaded);
+  assert.equal(loaded.sites[0].built, 0.02);
+  for (let i = 0; i < 570; i++) tick(loaded);
+  assert.equal(loaded.sites[0].built, 1);
+});
