@@ -1,13 +1,61 @@
 <!doctype html>
 <html lang="fr">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#10131c" />
-    <title>Little God</title>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#103844" />
+    <link rel="icon" href="data:," />
+    <title>LITTLE GOD · Les îles du ciel</title>
   </head>
   <body>
-    <div id="app"></div>
+    <canvas aria-label="Île en trois dimensions"></canvas>
+    <section id="title">
+      <div class="brand">
+        <svg viewBox="0 0 160 88" aria-hidden="true">
+          <g
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+          >
+            <path
+              d="M25 67Q80 13 135 67Q80 104 25 67Z M40 48L30 38 M58 36L50 17 M80 29V4 M102 36L110 17 M120 48L130 38 M19 60L6 55 M141 60L154 55"
+            />
+            <circle cx="80" cy="61" r="20" />
+          </g>
+          <path fill="currentColor" d="M80 46L90 61 80 75 70 61Z" />
+        </svg>
+        <h1>LITTLE<br /><strong>GOD</strong></h1>
+        <p>✦ &nbsp; LES ÎLES DU CIEL &nbsp; ✦</p>
+        <button id="resume" hidden>Continuer</button>
+        <button id="new">Nouvelle partie</button>
+      </div>
+    </section>
+    <main hidden>
+      <header>
+        <button id="village"></button>
+        <div id="stats"></div>
+        <button id="pause" aria-label="Pause">Ⅱ</button
+        ><button id="speed">×1</button
+        ><button id="options" aria-label="Paramètres">⚙</button>
+      </header>
+      <button id="journal"></button
+      ><button id="home" aria-label="Recentrer">⌖</button>
+      <aside hidden></aside>
+      <footer>
+        <button id="hint"></button>
+        <div id="energy"><span></span><b></b></div>
+        <nav></nav>
+      </footer>
+    </main>
+    <dialog>
+      <h2></h2>
+      <article></article>
+      <button id="close">Retour</button>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

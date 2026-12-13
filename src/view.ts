@@ -1,0 +1,242 @@
+import * as T from "three";
+import { island } from "./island";
+import { decorate, models } from "./models";
+import { effects } from "./fx";
+import type { State, Person, Site } from "./sim";
+import { height, type Point } from "./world";
+export function view(
+  s: State,
+  canvas: HTMLCanvasElement,
+  tap: (q: Point, p?: Person | Site) => void,
+) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: "high-performance",
+  });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  const scene = new T.Scene(),
+    camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 140);
+  scene.background = new T.Color(0x56b9cf);
+  const hemi = new T.HemisphereLight(0xfffaff, 0xf6b585, 1.65),
+    sun = new T.DirectionalLight(0xffefcb, 2.04);
+  sun.position.set(-9, 16, 6);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {
+    left: -14,
+    right: 14,
+    top: 14,
+    bottom: -14,
+    near: 0.1,
+    far: 48,
+  });
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.026;
+  const hearth = new T.PointLight(0xff8e32, 0, 6);
+  hearth.position.set(0.1, 2.4, 1.3);
+  scene.add(hemi, sun, hearth);
+  const { ground, water } = island(scene, s.seed);
+  decorate(scene, s);
+  const update = models(scene),
+    fx = effects(scene, s.seed);
+  let angle = 0.1,
+    tilt = 0.84,
+    span = 21,
+    cx = 0,
+    cz = 0,
+    clock = 0,
+    ratio = 1.5,
+    mode = 0,
+    slow = 0;
+  const clamp = (v: number, l: number, h: number) =>
+    Math.max(l, Math.min(v, h));
+  function resize() {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+    renderer.setSize(innerWidth, innerHeight, false);
+  }
+  function quality(n: number) {
+    mode = n;
+    ratio = [1.5, 0.85, 2][n];
+    sun.castShadow = n !== 1;
+    resize();
+  }
+  resize();
+  window.addEventListener("resize", resize);
+  let shadowTimer = 0;
+  renderer.shadowMap.autoUpdate = false;
+  const ray = new T.Raycaster(),
+    pointers = new Map<number, Point>();
+  let start: Point = { x: 0, z: 0 },
+    when = 0,
+    drag = false;
+  const point = (e: PointerEvent) => ({ x: e.clientX, z: e.clientY });
+  function pan(dx: number, dy: number) {
+    const c = Math.cos(angle),
+      v = Math.sin(angle);
+    cx = clamp(cx + (span * (-dx * c + dy * v)) / innerHeight, -9, 9);
+    cz = clamp(cz + (span * (dx * v - dy * c)) / innerHeight, -8, 8);
+  }
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, point(e));
+    start = point(e);
+    when = performance.now();
+    drag = pointers.size > 1 || e.button !== 0;
+  };
+  canvas.onpointermove = (e) => {
+    const old = pointers.get(e.pointerId);
+    if (!old) return;
+    const p = point(e),
+      dx = p.x - old.x,
+      dy = p.z - old.z;
+    if (Math.hypot(p.x - start.x, p.z - start.z) > 7) drag = true;
+    if (pointers.size === 2) {
+      const other = [...pointers.values()].find((v) => v !== old)!;
+      span = clamp(
+        (span * Math.hypot(old.x - other.x, old.z - other.z)) /
+          Math.max(1, Math.hypot(p.x - other.x, p.z - other.z)),
+        4,
+        44,
+      );
+      pan(dx / 2, dy / 2);
+    } else if (drag) {
+      if (e.buttons === 2 || e.shiftKey) pan(dx, dy);
+      else {
+        angle -= dx * 0.008;
+        tilt = clamp(tilt + dy * 0.005, 0.42, 1.42);
+      }
+    }
+    pointers.set(e.pointerId, p);
+  };
+  canvas.onpointercancel = (e) => {
+    drag = true;
+    pointers.delete(e.pointerId);
+  };
+  canvas.onpointerup = (e) => {
+    if (
+      !pointers.delete(e.pointerId) ||
+      drag ||
+      performance.now() - when > 420 ||
+      Math.hypot(e.clientX - start.x, e.clientY - start.z) > 7
+    )
+      return;
+    ray.setFromCamera(
+      new T.Vector2(
+        (e.clientX / innerWidth) * 2 - 1,
+        1 - (e.clientY / innerHeight) * 2,
+      ),
+      camera,
+    );
+    const hit = ray.intersectObject(ground)[0];
+    if (!hit) return;
+    let pick: Site | Person | undefined,
+      best = 1;
+    for (const v of [...s.people, ...s.sites]) {
+      if (
+        "kind" in v &&
+        (v.stock < 0 || !["Maison", "Champ", "Sanctuaire"].includes(v.kind))
+      )
+        continue;
+      const npc = "name" in v;
+      const center = new T.Vector3(
+        v.x,
+        height(s.seed, v.x, v.z) + (npc ? 0.4 : v.built * 0.95),
+        v.z,
+      ).project(camera);
+      const score =
+        Math.hypot(
+          ((center.x + 1) * innerWidth) / 2 - e.clientX,
+          ((1 - center.y) * innerHeight) / 2 - e.clientY,
+        ) / Math.max(npc ? 13 : 18, ((npc ? 0.53 : 1.04) * innerHeight) / span);
+      if (score < best) {
+        best = score;
+        pick = v;
+      }
+    }
+    tap(hit.point, pick);
+  };
+  window.addEventListener("keydown", (e) => {
+    if (document.querySelector("dialog[open]")) return;
+    if (e.key === "ArrowLeft") angle += 0.14;
+    if (e.key === "ArrowRight") angle -= 0.14;
+    if (e.key === "ArrowUp" || e.key === "+") span = Math.max(4, span * 0.88);
+    if (e.key === "ArrowDown" || e.key === "-")
+      span = Math.min(48, span * 1.14);
+  });
+  canvas.oncontextmenu = (e) => e.preventDefault();
+  canvas.onwheel = (e) => {
+    e.preventDefault();
+    span = clamp(span * Math.exp(e.deltaY * 0.0012), 4, 44);
+  };
+  function home() {
+    cx = cz = 0;
+    angle = 0.05;
+    tilt = 0.85;
+    span = Math.max(23, (21 * innerHeight) / innerWidth);
+  }
+  home();
+  function render(dt: number, title: boolean, paused: boolean) {
+    const aspect = innerWidth / innerHeight;
+    if (!paused) clock += dt;
+    if (!mode && dt > 0.038 && ratio > 0.9 && !paused && ++slow > 65) {
+      ratio -= 0.25;
+      slow = 0;
+      resize();
+    }
+    const wide = aspect > 1.13;
+    const size = title
+      ? wide
+        ? Math.max(21, 35 / aspect)
+        : Math.max(28, 23 / aspect)
+      : span;
+    const a = title ? 0.18 + 0.12 * Math.sin(clock * 0.16) : angle,
+      b = title ? 0.76 : tilt;
+    const offset = title && wide ? -size * aspect * 0.177 : 0;
+    const x = title ? offset * Math.cos(a) : cx + Math.sin(a) * size * 0.064,
+      z = title
+        ? -offset * Math.sin(a) + (wide ? 0 : 4)
+        : cz + Math.cos(a) * size * 0.064;
+    camera.position.set(
+      x + Math.sin(a) * Math.cos(b) * 46,
+      46 * Math.sin(b),
+      z + Math.cos(a) * Math.cos(b) * 46,
+    );
+    camera.lookAt(x, 0, z);
+    camera.left = (-size * aspect) / 2;
+    camera.right = -camera.left;
+    camera.top = size / 2;
+    camera.bottom = -size / 2;
+    camera.updateProjectionMatrix();
+    const day = title
+      ? 1
+      : clamp(0.65 + 0.85 * Math.cos((s.t / 3600 - 0.12) * Math.PI * 2), 0, 1);
+    sun.intensity = 0.47 + day * 1.72;
+    hemi.intensity = 0.98 + day * 0.65;
+    hemi.color.setRGB(0.32 + 0.68 * day, 0.46 + 0.5 * day, 1);
+    hemi.groundColor.setRGB(
+      0.15 + 0.81 * day,
+      0.17 + 0.29 * day,
+      0.53 - 0.29 * day,
+    );
+    sun.color.setRGB(
+      0.47 + 0.53 * day,
+      0.49 + 0.42 * day,
+      0.98 - 0.53 * Math.sin(day * 3.14) - 0.26 * day,
+    );
+    hearth.intensity = (1 - day) * (14 + Math.sin(clock * 4));
+    water.uniforms.time.value = clock;
+    water.uniforms.light.value = day;
+    update(s, clock, day < 0.49);
+    fx.draw(paused ? 0 : dt);
+    shadowTimer -= dt;
+    if (shadowTimer <= 0) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowTimer = mode === 2 ? 0 : 0.1;
+    }
+    renderer.render(scene, camera);
+  }
+  return { render, fx, home, quality };
+}
