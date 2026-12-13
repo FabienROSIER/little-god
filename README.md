@@ -14,6 +14,12 @@ Jeu de divinité en 3D pour navigateur WebGL 2. Le village construit, récolte e
 
 Les six maisons se répartissent en deux quartiers séparés par une prairie. Leurs améliorations permettent de loger jusqu’à 60 habitants. Dans les réglages, choisissez **Observer sans interface** pour laisser le monde vivre à son rythme. Touchez l’île ou appuyez sur Échap pour faire revenir les commandes.
 
+## Prières et conséquences
+
+Le bouton ⊕ rapproche la caméra, puis ⌖ la ramène à la vue d’ensemble. Une auréole signale la sélection. Les prières s’affichent en doré dans les chroniques et indiquent le pouvoir utile. Ouvrez-les pour choisir ce pouvoir puis touchez la zone concernée. Exaucer une prière peut donner 8 points de ferveur et avancer une naissance. Le bonus est limité à une fois toutes les 15 secondes simulées.
+
+Une sécheresse épuise les réserves et interrompt les naissances. La pluie arrête la sécheresse sur toute l’île et éteint les foyers proches du point visé. Les feux laissés sans intervention peuvent détruire des vivres et laisser des ruines. Une météorite sur un bâtiment interrompt la croissance et retarde sa reconstruction. Le vent accélère les porteurs pendant 23 secondes et peut déplacer les flammes.
+
 ## Développement
 
 Node.js 22 récent (22.18 ou supérieur) ou 24, npm et navigateur WebGL 2.
@@ -23,11 +29,14 @@ npm ci
 npm run dev
 npm run typecheck
 npm test
+node tests/balance.mjs
 npm run build
 npx playwright install --with-deps chromium
 npm run e2e
 npm run preview
 ```
+
+Le comparatif de simulation suit douze graines pendant douze minutes, sans intervention, avec assistance ou avec des attaques répétées sur la première maison. Il tente un pouvoir toutes les vingt secondes dans les deux derniers cas, selon la ferveur et l’énergie disponibles.
 
 Le serveur de test Playwright démarre automatiquement sur le port 4173. Arrêtez la prévisualisation manuelle avant les tests. Pour utiliser un navigateur déjà présent, définissez CHROMIUM_PATH avec son chemin. Les scénarios enregistrent les images dans captures/. Pour vérifier une publication, définir PUBLIC_URL sur son URL complète avec barre finale et lancer npm run e2e. Playwright utilise des contextes isolés.
 
