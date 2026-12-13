@@ -71,7 +71,7 @@ export function decorate(scene: T.Scene, s: State) {
   const { put, flush } = batch(scene, 2600),
     r = { rng: s.seed },
     rnd = () => random(r);
-  for (let i = 0; i < 2100; i++) {
+  for (let i = 0; i < 1450; i++) {
     const x = rnd() * 22 - 11,
       z = rnd() * 20 - 10,
       y = height(s.seed, x, z);
@@ -143,7 +143,7 @@ export function models(scene: T.Scene) {
     s.sites.forEach((v, i) => {
       let { x, z, kind, stock, tier } = v;
       let y = height(s.seed, x, z);
-      const k = 0.76 + ((i * 37) % 31) * 0.016,
+      const k = 0.7 + ((i * 37) % 31) * 0.014,
         sway = 0.048 * Math.sin(t * 1.8 + i);
       if (kind === "Arbre" || kind === "Verger") {
         if (stock < 1) {
@@ -226,7 +226,7 @@ export function models(scene: T.Scene) {
         const shrine = kind === "Sanctuaire",
           a =
             v.built *
-            (shrine ? 1.47 + 0.13 * (s.level - 3) : 0.87 + tier * 0.08);
+            (shrine ? 1.47 + 0.13 * (s.level - 3) : 0.84 + tier * 0.065);
         const roof = shrine ? 0x197b83 : [0xc44724, 0xec6b27, 0xac3030][i % 3];
         function part(
           m: Shape,

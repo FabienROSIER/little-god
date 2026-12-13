@@ -114,6 +114,12 @@ for (const [name, width, height] of [
       await page.reload();
       await page.click("#resume");
       await capture("crepuscule");
+      await page.click("#options");
+      await page.getByText("Observer sans interface").click();
+      await expect(page.locator("nav")).toBeHidden();
+      await capture("observation");
+      await page.mouse.click(cx, cy);
+      await expect(page.locator("nav")).toBeVisible();
     }
     expect(errors).toEqual([]);
     await page.close();

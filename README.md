@@ -12,6 +12,8 @@ Jeu de divinité en 3D pour navigateur WebGL 2. Le village construit, récolte e
 - La croyance accélère la recharge. La ferveur cumulée débloque les pouvoirs marqués d’une étoile. Agrandissez le parc de maisons pour atteindre la cité sacrée. En cas d’extinction, utilisez **Repeupler l’île**.
 - La partie est conservée toutes les 20 secondes et à la sortie, dans le stockage local du navigateur pour cette origine. Elle ne suit pas le joueur sur un autre appareil. Aucun compte ni service externe requis en jeu.
 
+Les six maisons se répartissent en deux quartiers séparés par une prairie. Leurs améliorations permettent de loger jusqu’à 60 habitants. Dans les réglages, choisissez **Observer sans interface** pour laisser le monde vivre à son rythme. Touchez l’île ou appuyez sur Échap pour faire revenir les commandes.
+
 ## Développement
 
 Node.js 22 récent (22.18 ou supérieur) ou 24, npm et navigateur WebGL 2.

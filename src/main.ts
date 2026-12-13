@@ -38,6 +38,10 @@ function persist() {
   if (!title && !save(s)) say("Sauvegarde locale indisponible");
 }
 function tap(q: Point, pick?: Person | Site) {
+  if (!title && el("main").hidden) {
+    el("main").hidden = false;
+    return;
+  }
   if (title || pause || dialog.open) return;
   if (power !== -1) {
     if (!cast(s, power, pick ?? q)) {
@@ -108,8 +112,18 @@ el("#close").onclick = () => dialog.close();
 function settings() {
   modal(
     "Réglages",
-    "Glissez pour tourner · Pincez pour zoomer\nDeux doigts ou clic droit pour déplacer",
+    "Glissez pour tourner · Pincez pour zoomer\nDeux doigts ou clic droit pour déplacer\nEn observation, touchez l’île pour revenir.",
     [
+      [
+        "Observer sans interface",
+        () => {
+          power = -1;
+          focus = undefined;
+          hud();
+          el("main").hidden = true;
+          dialog.close();
+        },
+      ],
       [
         "Son · " + (audio ? "Actif" : "Coupé"),
         () => {
@@ -157,8 +171,8 @@ el("#village").onclick = () =>
 ${s.people.length} habitants · ${s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length} maisons
 Vivres ${s.food} · Bois ${s.wood} · Pierre ${s.stone}
 Croyance ${Math.round(belief(s))} % · Ferveur ${Math.floor(s.glory)}
-Une construction coûte 9 bois et 4 pierres.
-${s.level < 5 ? "Objectif · " + (2 + s.level * 2) + " maisons pour atteindre " + levels[s.level] : "Votre cité sacrée rayonne !"}`,
+9 bois et 4 pierres par chantier. Chaque maison améliorée accueille davantage de familles.
+${s.level < 5 ? "Objectif · " + (2 + s.level) + " maisons pour atteindre " + levels[s.level] : "Votre cité sacrée rayonne !"}`,
   );
 el("#pause").onclick = () => {
   pause = !pause;
@@ -260,7 +274,7 @@ function hud() {
           : ([
               "Choisissez un pouvoir puis touchez l’île  ×",
               "Touchez un habitant ou une maison  ×",
-              "Aidez le village à bâtir quatre maisons  ×",
+              "Aidez le village à bâtir trois maisons  ×",
             ][s.tutorial] ?? "");
   buttons.forEach((b, i) => {
     const locked = s.glory < unlock[i];
@@ -290,6 +304,10 @@ document.onvisibilitychange = () => {
 };
 window.addEventListener("keydown", (e) => {
   if (title || dialog.open) return;
+  if (el("main").hidden) {
+    if (e.key === "Escape") el("main").hidden = false;
+    return;
+  }
   if (e.key === "Escape") {
     power = -1;
     focus = undefined;

@@ -109,20 +109,27 @@ export function create(seed: number): State {
     tutorial: 0,
     casts: 0,
   };
-  add(s, "Maison", -1.6, 0.4);
-  add(s, "Maison", 1.5, -0.4);
-  for (let i = 0; i < 420 && s.sites.length < 120; i++) {
+  add(s, "Maison", -2.05, -0.6);
+  add(s, "Maison", 2.15, -0.95);
+  for (let i = 0; i < 850 && s.sites.length < 66; i++) {
     const x = random(s) * 18 - 9,
       z = random(s) * 16 - 8,
       y = height(seed, x, z);
     if (
       y < 0.55 ||
       y > 2.65 ||
-      Math.hypot(x, z - 1) < 3.8 ||
-      s.sites.some((b) => dist(b, { x, z }) < 0.86)
+      Math.hypot(x, z - 1) < 4.25 ||
+      (z > 2 && Math.abs(x) < 4.2) ||
+      Math.sin(x * 1.35 + (seed % 9)) + Math.cos(z * 1.18) < -0.25 ||
+      s.sites.some((b) => dist(b, { x, z }) < 1.08)
     )
       continue;
     add(s, i % 6 === 0 ? "Roche" : i % 5 === 0 ? "Verger" : "Arbre", x, z);
+  }
+  // Keep the initial economy viable even for sparse forests.
+  for (const [index, kind] of ["Roche", "Verger", "Arbre"].entries()) {
+    if (!s.sites.some((b) => b.kind === kind))
+      s.sites[index + 2].kind = kind as Kind;
   }
   populate(s, 8);
   return s;
@@ -308,14 +315,18 @@ function work(s: State, p: Person) {
 }
 function develop(s: State) {
   const homes = s.sites.filter((b) => b.kind === "Maison" && b.built === 1);
-  const level = Math.min(5, 1 + Math.floor((homes.length - 2) / 2));
+  const level = Math.min(5, homes.length - 1);
+  const capacity = homes.reduce(
+    (total, h) => total + 4 + Math.floor((h.tier - 1) * 1.5),
+    0,
+  );
   if (level > s.level) {
     s.level = level;
     note(s, levels[level - 1] + " · Niveau " + level);
   }
   if (
     s.people.length &&
-    s.people.length < Math.min(60, homes.length * 4) &&
+    s.people.length < Math.min(60, capacity) &&
     s.food > s.people.length * 2 &&
     s.t >= s.birth
   ) {
@@ -337,18 +348,33 @@ function develop(s: State) {
       : s.level >= 2 && !s.sites.some((b) => b.kind === "Champ")
         ? "Champ"
         : "Maison";
-  if (kind === "Maison" && homes.length * 4 > s.people.length + 5) {
+  if (
+    kind === "Maison" &&
+    (homes.length >= 6 || capacity > s.people.length + 3)
+  ) {
     const b = homes.find((h) => h.tier < s.level);
     if (!b) return;
     b.tier++;
     b.built = 0.4;
   } else {
     for (let i = 0; i < 120; i++) {
-      const x = random(s) * 11 - 5.5,
-        z = random(s) * 8 - 2.5;
+      // Two loose groups flank the central meadow. Keep the beach approach open.
+      const [u, v] =
+        kind === "Champ"
+          ? [4.9, 3.8]
+          : kind === "Sanctuaire"
+            ? [-4.8, 3.6]
+            : [
+                [-4.9, -1.3],
+                [5, -0.35],
+                [-2.25, 2.95],
+                [2.25, 2.6],
+              ][homes.length - 2];
+      const x = u + (random(s) - 0.5) * 0.6,
+        z = v + (random(s) - 0.5) * 0.88;
       if (
-        height(s.seed, x, z) < 0.7 ||
-        height(s.seed, x, z) > 1.25 ||
+        height(s.seed, x, z) < 0.55 ||
+        height(s.seed, x, z) > 2.2 ||
         s.sites.some((b) => house(b) && dist(b, { x, z }) < 2.1)
       )
         continue;

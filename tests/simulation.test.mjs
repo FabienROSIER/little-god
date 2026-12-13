@@ -28,6 +28,10 @@ test("Autonomie sur quatre jours, ressources et croissance", () => {
       JSON.stringify([seed, s.level, s.people.length]),
     );
     assert.ok(s.sites.some((b) => b.kind === "Sanctuaire"));
+    const homes = s.sites.filter((b) => b.kind === "Maison");
+    assert.equal(homes.length, 6);
+    assert.ok(homes.every((h) => Math.abs(h.x) > 1.65));
+    assert.ok(s.people.length > homes.length * 4);
   }
 });
 test("Coûts, ciblage, progression et interactions", () => {
