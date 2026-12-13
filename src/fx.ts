@@ -21,9 +21,14 @@ export function effects(scene: T.Scene, seed: number) {
     },
   );
   const ring = new T.RingGeometry(0.94, 1, 60).rotateX(-Math.PI / 2);
+  const scars: { q: Point; life: number }[] = [];
   const flash = new T.PointLight(0xffcc88, 0, 10);
   scene.add(flash);
   function burst(i: number, q: Point) {
+    if (i === 5) {
+      if (scars.length >= 4) scars.shift();
+      scars.push({ q: { x: q.x, z: q.z }, life: 18 });
+    }
     const m = new T.Mesh(
       ring,
       new T.MeshBasicMaterial({
@@ -69,6 +74,32 @@ export function effects(scene: T.Scene, seed: number) {
   let remainder = 0;
   function draw(dt: number) {
     particles.reset();
+    for (let n = scars.length - 1; n >= 0; n--) {
+      const scar = scars[n];
+      if ((scar.life -= dt) <= 0) {
+        scars.splice(n, 1);
+        continue;
+      }
+      const size = Math.min(1, scar.life / 5);
+      for (let j = 0; j < 90; j++) {
+        const radius = Math.sqrt(j / 90) * 2 * size;
+        const x = scar.q.x + radius * Math.cos(j * 2.4),
+          z = scar.q.z + radius * Math.sin(j * 2.4);
+        const y = height(seed, x, z);
+        if (y > 0.05)
+          particles.put(
+            "stone",
+            j > 68 ? 0x76402a : 0x493333,
+            x,
+            y + 0.035,
+            z,
+            0.74 * size,
+            (j > 68 ? 0.45 : 0.11) * size,
+            0.71 * size,
+            j,
+          );
+      }
+    }
     flash.intensity = 0;
     if (world) {
       remainder += dt;

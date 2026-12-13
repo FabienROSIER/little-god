@@ -14,7 +14,7 @@ export default defineConfig({
   webServer: process.env.PUBLIC_URL
     ? undefined
     : {
-        command: "npm run preview -- --host 127.0.0.1 --strictPort",
+        command: "npm run preview -- --host 127.0.0.1 --strictPort --bypass-lock",
         url: "http://127.0.0.1:4173/little-god/",
         timeout: 30000,
       },

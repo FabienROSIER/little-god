@@ -192,6 +192,7 @@ const buttons = powers.map((name, i) => {
     name +
     "<small></small>";
   b.onclick = () => {
+    if (s.glory < unlock[i] || s.energy < costs[i]) power = -1;
     if (s.glory < unlock[i]) say(name + " · " + unlock[i] + " ferveur requise");
     else if (s.energy < costs[i]) say("Énergie insuffisante");
     else {
