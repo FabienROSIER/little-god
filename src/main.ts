@@ -216,7 +216,11 @@ ${s.level < 5 ? "Objectif · " + (2 + s.level) + " maisons pour atteindre " + le
   );
 el("#pause").onclick = () => {
   pause = !pause;
-  el("#pause").textContent = pause ? "▶" : "Ⅱ";
+  for (const id of ["#pause", "#seaPause"]) {
+    const button = el(id);
+    button.classList.toggle("resumeTime", pause);
+    button.setAttribute("aria-label", pause ? "Reprendre" : "Pause");
+  }
   hud();
 };
 el("#speed").onclick = () => {

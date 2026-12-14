@@ -448,3 +448,18 @@ nav button.active {
     font-size: 11px;
   }
 }
+:is(#pause, #seaPause, #halt)::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 4px;
+  height: 13px;
+  border-inline: 3px solid currentColor;
+}
+:is(#pause, #seaPause).resumeTime::before {
+  width: 0;
+  height: 0;
+  border: 7px solid transparent;
+  border-left: 11px solid #ffdc91;
+  border-right: 0;
+}

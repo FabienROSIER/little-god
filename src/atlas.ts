@@ -231,7 +231,7 @@ export function navigation(
       " ✦ " +
       (s.level < 5 ? s.level : r.rank);
     $("seaSpeed").textContent = "×" + controls.speed();
-    $("seaPause").textContent = controls.pause() ? "▶" : "Ⅱ";
+
     const values = [
       s.people.length,
       s.food,
@@ -400,7 +400,7 @@ export function navigation(
             (2 + Math.floor(l.pop / 10)) +
             " vivres / 20 s" +
             (l.fort >= 2 && l.route
-              ? "<br>Secours auto · 12 or si pénurie et loyauté < 75 %"
+              ? "<br>Secours auto · 12 or si pénurie et loyauté &lt; 75&nbsp;%"
               : "<br>Secours · route et 2 fortifications requises") +
             "</p>";
         }
