@@ -60,6 +60,8 @@ export type State = {
   tutorial: number;
   casts: number;
   crowned?: boolean;
+  realm?: import("./realm.ts").Realm;
+  legacy?: number;
   favors?: number;
   answeredAt?: number;
   recovery?: number;

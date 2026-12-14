@@ -1,0 +1,451 @@
+import "./atlas.css";
+import {
+  biomes,
+  cargo,
+  defense,
+  flags,
+  gods,
+  hostile,
+  order,
+  orders,
+  ranks,
+  realm,
+  temper,
+  totals,
+  warning,
+  type Realm,
+} from "./realm";
+import { chart } from "./seascape";
+import type { view } from "./view";
+import { create, type State } from "./sim";
+import { save } from "./save";
+import { tone } from "./audio";
+
+const $ = (id: string) => document.getElementById(id)!;
+const fleetNames = {
+  raid: "Invasion",
+  explore: "Exploration",
+  colonize: "Colonisation",
+  trade: "Commerce",
+  attack: "Offensive",
+  resupply: "Ravitaillement",
+};
+const color = (n: number) =>
+  "#" + (flags[n] ?? 0xdae7de).toString(16).padStart(6, "0");
+const seconds = (n: number) => Math.max(0, Math.ceil(n / 10)) + " s";
+export function navigation(
+  s: State,
+  game: ReturnType<typeof view>,
+  controls: {
+    pause: () => boolean;
+    speed: () => number;
+    toggle: () => void;
+    faster: () => void;
+    restore: () => void;
+    slow: () => void;
+    modal: (
+      title: string,
+      text: string,
+      actions?: [string, () => void][],
+    ) => void;
+  },
+) {
+  let map: ReturnType<typeof chart> | undefined,
+    selected = 0,
+    zoom = false,
+    tab = "land",
+    last = "",
+    alertTime = 0,
+    shown = -1;
+  const atlas = $("atlas"),
+    panel = $("info"),
+    tags: HTMLButtonElement[] = [];
+  const active = () => !atlas.hidden;
+  function select(id: number) {
+    selected = id;
+    tab = "land";
+    zoom = false;
+    last = "";
+    panel.scrollTop = 0;
+    update();
+  }
+  function open(id: number) {
+    if (s.level < 3) {
+      controls.modal(
+        "L’archipel",
+        "La navigation s’ouvre au niveau 3. Laisse les habitants construire quatre maisons pour faire apparaître le port.",
+      );
+      return;
+    }
+    const r = realm(s);
+    r.lands[0].pop = s.people.length;
+    map ??= chart(game.renderer, s.seed);
+    $("main").hidden = true;
+    atlas.hidden = false;
+    select(id);
+    save(s);
+    tone(485);
+  }
+  $("archipel").onclick = () => open(s.realm ? (warning(s.realm)?.to ?? 0) : 0);
+  $("isle").onclick = () => {
+    atlas.hidden = true;
+    $("main").hidden = false;
+    controls.restore();
+    save(s);
+  };
+  $("seaPause").onclick = () => {
+    controls.toggle();
+    update();
+  };
+  $("seaSpeed").onclick = () => {
+    controls.faster();
+    update();
+  };
+  $("report").onclick = () => {
+    zoom = false;
+    tab = tab === "realm" ? "land" : "realm";
+    last = "";
+    panel.scrollTop = 0;
+    update();
+  };
+  $("dispatch").onclick = () => {
+    const f = warning(s.realm!);
+    if (f) select(f.to);
+    else controls.modal("Journal de bord", s.realm!.history.join("\n"));
+  };
+  function click(key: string) {
+    const r = s.realm!;
+    const commit = () => {
+      const msg = order(s, selected, key);
+      $("notice").textContent = msg;
+      alertTime = performance.now() + 2400;
+      tone(470);
+      save(s);
+      update();
+    };
+    if (["break", "attack", "settle"].includes(key)) {
+      const descriptions: Record<string, string> = {
+        settle:
+          "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
+        attack:
+          "L’expédition engage tes réserves et réduit ta réputation. Les royaumes rivaux peuvent riposter.",
+        break:
+          "La rupture annule les routes avec cet allié et efface ton influence chez lui.",
+      };
+      const id = selected;
+      controls.modal(r.lands[id].name, descriptions[key], [
+        [
+          "Confirmer",
+          () => {
+            ($("close") as HTMLButtonElement).click();
+            selected = id;
+            commit();
+          },
+        ],
+      ]);
+    } else commit();
+  }
+  panel.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest("button");
+    if (!b || b.disabled) return;
+    const k = b.dataset.action!;
+    if (k === "zoom") {
+      zoom = !zoom;
+      last = "";
+      update();
+    } else if (k === "ascend") {
+      const legacy = (s.legacy ?? 0) + 1;
+      controls.modal(
+        "Ascension",
+        "Remplacer cette partie par un monde inédit ? Tu gagnes 10 or de départ supplémentaires par ascension. Ton royaume actuel sera effacé.",
+        [
+          [
+            "Recommencer avec la bénédiction",
+            () => {
+              const next = create(
+                crypto.getRandomValues(new Uint32Array(1))[0],
+              );
+              next.legacy = legacy;
+              if (save(next)) {
+                Object.assign(s, next);
+                delete s.realm;
+                location.hash = "nouvelle";
+                location.reload();
+              } else
+                document.querySelector("article")!.textContent =
+                  "Sauvegarde impossible. Partie conservée.";
+            },
+          ],
+        ],
+      );
+    } else click(k);
+  };
+  function update() {
+    const r = s.realm;
+    const danger = r && warning(r);
+    $("archipel").textContent = danger
+      ? "⚠ " + seconds(danger.end - r!.time)
+      : "⚓ Archipel";
+    $("archipel").classList.toggle("danger", !!danger);
+    if (danger && shown !== danger.start) {
+      shown = danger.start;
+      controls.slow();
+      tone(117, 1);
+    }
+    if (!active() || !r) return;
+    const l = r.lands[selected],
+      mine = l.owner === 0,
+      pact = r.pacts.includes(l.owner);
+    const stats = totals(r);
+    $("report").textContent =
+      (r.rank > 5 ? ranks[r.rank - 6] : "Royaume") +
+      " ✦ " +
+      (s.level < 5 ? s.level : r.rank);
+    $("seaSpeed").textContent = "×" + controls.speed();
+    $("seaPause").textContent = controls.pause() ? "▶" : "Ⅱ";
+    $("balance").textContent =
+      "♟ " +
+      s.people.length +
+      "   ·   Vivres " +
+      s.food +
+      "   ·   Bois " +
+      s.wood +
+      "   ·   Pierre " +
+      s.stone +
+      "   ·   Or " +
+      r.gold +
+      "   ·   ϟ " +
+      Math.floor(s.energy) +
+      "   ·   ✦ " +
+      Math.floor(s.glory);
+    $("dispatch").textContent = danger
+      ? "⚠ " +
+        gods[danger.god] +
+        " attaque " +
+        r.lands[danger.to].name +
+        " · " +
+        seconds(danger.end - r.time)
+      : r.history[0];
+    $("dispatch").classList.toggle("danger", !!danger);
+    $("notice").hidden = performance.now() > alertTime;
+    for (const a of r.lands) {
+      if (!tags[a.id]) {
+        const tag = document.createElement("button");
+        tag.onclick = () => select(a.id);
+        tag.className = "islet";
+        tag.id = "land-" + a.id;
+        $("pins").append(tag);
+        tags.push(tag);
+      }
+      const tag = tags[a.id];
+      tag.hidden = zoom;
+      tag.style.setProperty("--flag", color(a.known ? a.owner : -1));
+      tag.classList.toggle("chosen", a.id === selected && tab === "land");
+      const title =
+        (r.ships.some((f) => f.to === a.id && hostile(f))
+          ? "⚔ "
+          : a.crisis
+            ? "⚠ "
+            : a.route
+              ? "↝ "
+              : "") + (a.known ? a.name : "?");
+      if (tag.textContent !== title) tag.textContent = title;
+      tag.setAttribute(
+        "aria-label",
+        a.known ? a.name : "Explorer la brume " + a.id,
+      );
+    }
+    let html = "";
+    if (tab === "realm") {
+      const greatest = r.victories.length
+        ? "Victoire · " + r.victories.join(", ")
+        : "Chemins de victoire";
+      html =
+        "<h2>" +
+        greatest +
+        "</h2><p>" +
+        stats.population +
+        " habitants · " +
+        stats.colonies +
+        " îles · " +
+        stats.allies +
+        " alliées</p>";
+      html +=
+        "<p>" +
+        (s.level < 5
+          ? "Développe la capitale au niveau 5."
+          : r.rank < 10
+            ? "Prochain rang · " + (r.rank - 3) + " îles contrôlées ou alliées."
+            : "Panthéon atteint") +
+        "</p>";
+      html +=
+        "<p>Territoire · " +
+        stats.colonies +
+        "/" +
+        Math.ceil(r.lands.length * 0.8) +
+        " îles<br>Foi · " +
+        stats.belief +
+        " / 80 % et 6 îles connues<br>Diplomatie · allier tous les rivaux (au moins 2)<br>Commerce · " +
+        stats.routes +
+        "/5 routes et " +
+        r.earned +
+        "/360 or livré<br>Divinité · rang 10 et " +
+        r.rituals +
+        "/10 miracles</p>";
+      if (r.victories.length)
+        html += '<button data-action="ascend">Ascension</button>';
+      html +=
+        "<h3>Les divinités</h3>" +
+        gods
+          .slice(1)
+          .map(
+            (g, i) =>
+              '<p style="color:' +
+              color(i + 1) +
+              '">' +
+              g +
+              " · " +
+              temper[i + 1] +
+              " · " +
+              r.lands.filter((a) => a.owner === i + 1).length +
+              " île(s) " +
+              (r.pacts.includes(i + 1) ? " · pacte" : "") +
+              "</p>",
+          )
+          .join("");
+    } else {
+      const owner = mine
+        ? l.id
+          ? "Colonie"
+          : "Capitale"
+        : l.owner < 0
+          ? "Inhabitée"
+          : gods[l.owner] + (pact ? " · alliée" : " · " + temper[l.owner]);
+      html = "<h2>" + (l.known ? l.name : "Terre inconnue") + "</h2>";
+      if (l.known) {
+        html +=
+          '<p style="color:' +
+          color(l.owner) +
+          '">' +
+          owner +
+          " · " +
+          biomes[l.kind] +
+          "</p>";
+        if (l.id)
+          html +=
+            "<p>" +
+            (l.route ? "Livraison" : "Production") +
+            " · " +
+            cargo[l.kind] +
+            " / 20 s</p>";
+        if (l.owner >= 0)
+          html +=
+            "<p>" +
+            l.pop +
+            " hab. · Défense " +
+            defense(l, r) +
+            "<br>" +
+            (mine ? "Loyauté " + l.loyalty : "Influence " + l.faith) +
+            " %" +
+            (l.shield > r.time
+              ? " · Bouclier " + seconds(l.shield - r.time)
+              : "") +
+            "</p>";
+        if (l.crisis)
+          html += '<p class="danger">Pénurie · ravitaillement urgent</p>';
+        if (!l.id)
+          html +=
+            "<p>" +
+            (!stats.routes
+              ? "Choisis une île sur la carte. Explore les brumes, puis fonde une colonie ou gagne la confiance d’un voisin."
+              : "Routes commerciales · " + stats.routes) +
+            (r.peace > r.time
+              ? "<br>Trêve · " + seconds(r.peace - r.time)
+              : "") +
+            (r.tide > r.time
+              ? "<br>Marées · " + seconds(r.tide - r.time)
+              : "") +
+            "</p>";
+      } else
+        html +=
+          "<p>Envoie un navire pour découvrir ses ressources et ses habitants.</p>";
+      for (const f of r.ships.filter(
+        (f) => f.to === selected && f.mission !== "trade",
+      )) {
+        html +=
+          '<p class="voyage">' +
+          fleetNames[f.mission] +
+          " · " +
+          gods[f.god] +
+          " · " +
+          seconds(f.end - r.time) +
+          (hostile(f)
+            ? "<br>Force " +
+              (f.strength + f.boost) +
+              " contre " +
+              defense(l, r) +
+              (f.arrival <= r.time ? " · Combat" : "")
+            : "") +
+          "</p>";
+      }
+      if (l.known)
+        html +=
+          '<button data-action="zoom">' +
+          (zoom ? "Carte de l’archipel" : "Vue rapprochée") +
+          "</button>";
+      for (const a of orders(s, selected))
+        html +=
+          '<button data-action="' +
+          a.id +
+          '" ' +
+          (a.reason ? "disabled" : "") +
+          ">" +
+          a.title +
+          "<small>" +
+          [a.cost, a.reason].filter(Boolean).join(" · ") +
+          "</small></button>";
+    }
+    if (html !== last) {
+      const top = panel.scrollTop;
+      const fresh = document.createElement("template");
+      fresh.innerHTML = html;
+      const nodes = Array.from(fresh.content.children);
+      nodes.forEach((node, i) => {
+        const old = panel.children[i];
+        if (!old) panel.append(node);
+        else if (
+          old.tagName !== node.tagName ||
+          old.getAttribute("data-action") !== node.getAttribute("data-action")
+        )
+          old.replaceWith(node);
+        else if (!old.isEqualNode(node)) {
+          if (
+            old instanceof HTMLButtonElement &&
+            node instanceof HTMLButtonElement
+          )
+            old.disabled = node.disabled;
+          old.className = node.className;
+          old.setAttribute("style", node.getAttribute("style") ?? "");
+          old.innerHTML = node.innerHTML;
+        }
+      });
+      while (panel.children.length > nodes.length)
+        panel.lastElementChild!.remove();
+      panel.scrollTop = top;
+      last = html;
+    }
+  }
+  function render(dt: number) {
+    const r = s.realm!;
+    if (performance.now() > alertTime) $("notice").hidden = true;
+    map!.render(r, selected, zoom, $("waters").getBoundingClientRect(), dt);
+    if (!zoom)
+      for (const l of r.lands) {
+        const [x, y] = map!.project(l);
+        const b = tags[l.id];
+        b.style.left = x + "px";
+        b.style.top = y + "px";
+      }
+  }
+  return { active, render, update };
+}

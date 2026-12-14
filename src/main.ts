@@ -1,3 +1,6 @@
+import { navigation } from "./atlas";
+import { advance } from "./realm";
+
 import { arena } from "./arena";
 import "./style.css";
 import {
@@ -108,7 +111,7 @@ function modal(
   body: string,
   actions: [string, () => void][] = [],
 ) {
-  el("h2").textContent = name;
+  el("dialog h2").textContent = name;
   el("article").innerText = body;
   for (const [text, fn] of actions) {
     const b = document.createElement("button");
@@ -224,6 +227,23 @@ el("aside").onclick = () => {
   focus = undefined;
   hud();
 };
+const atlas = navigation(s, game, {
+  pause: () => pause,
+  speed: () => speed,
+  toggle: () => el("#pause").click(),
+  faster: () => el("#speed").click(),
+  restore: () => {
+    power = -1;
+    focus = undefined;
+    until = 0;
+    hud();
+  },
+  slow: () => {
+    speed = 1;
+    el("#speed").textContent = "×1";
+  },
+  modal,
+});
 const paths = [
   "M5 17C0 16 1 9 6 9C7 1 18 2 19 9C25 10 23 17 20 17H5M8 20L7 22M13 20L12 22M18 20L17 22",
   "M4 22L17 9M6 20Q0 5 21 3Q22 23 6 20M12 14V9M12 14H17",
@@ -305,6 +325,7 @@ el("#stats").innerHTML = symbols
   )
   .join("");
 function hud() {
+  atlas.update();
   const close = game.wide();
   el("#home").textContent = close ? "⊕" : "⌖";
   el("#home").setAttribute(
@@ -384,6 +405,14 @@ document.onvisibilitychange = () => {
 };
 window.addEventListener("keydown", (e) => {
   if (title || dialog.open) return;
+  if (atlas.active()) {
+    if (e.key === "Escape") el("#isle").click();
+    if (e.code === "Space") {
+      e.preventDefault();
+      el("#seaPause").click();
+    }
+    return;
+  }
   if (trials.active()) {
     if (e.code === "Space" || e.key === "Escape") {
       e.preventDefault();
@@ -421,7 +450,8 @@ function frame(now: number) {
       population = s.people.length;
     acc += dt * speed;
     while (acc >= 0.1) {
-      tick(s, burst);
+      tick(s, atlas.active() ? undefined : burst);
+      advance(s);
       acc -= 0.1;
     }
     if (population < s.people.length) tone(990);
@@ -432,7 +462,8 @@ function frame(now: number) {
       ui = now;
     }
   }
-  game.render(dt, title, stopped, !title && !el("main").hidden);
+  if (atlas.active()) atlas.render(stopped ? 0 : dt);
+  else game.render(dt, title, stopped, !title && !el("main").hidden);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

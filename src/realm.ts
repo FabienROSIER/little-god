@@ -1,0 +1,832 @@
+import { random, type Point, dist } from "./world.ts";
+import type { State } from "./sim.ts";
+
+export const gods = ["Vous", "Soléa", "Néréos", "Kharos", "Sylva", "Umbra"];
+export const temper = [
+  "",
+  "Pacifique",
+  "Explorateur",
+  "Conquérant",
+  "Protectrice",
+  "Rusée",
+];
+export const flags = [
+  0xffd469, 0xff916d, 0x52e6f4, 0xf34a65, 0x95e575, 0xd593ff,
+];
+export const ranks = [
+  "Royaume",
+  "Puissance maritime",
+  "Empire",
+  "Empire divin",
+  "Panthéon",
+];
+export const biomes = [
+  "Capitale",
+  "Forêt",
+  "Prairie",
+  "Massif",
+  "Lagon",
+  "Volcan",
+  "Désert",
+  "Glacier",
+  "Sanctuaire",
+  "Île céleste",
+];
+export const cargo = [
+  "",
+  "12 bois",
+  "16 vivres",
+  "10 pierres",
+  "8 or",
+  "6 pierres et 4 or",
+  "10 or",
+  "6 bois et 6 pierres",
+  "25 ferveur",
+  "20 ferveur et 8 or",
+];
+const names = [
+  "Auréa",
+  "Sylve",
+  "Miel",
+  "Falaises",
+  "Azur",
+  "Cendre",
+  "Ocre",
+  "Givre",
+  "Opale",
+  "Astrée",
+];
+export type Land = Point & {
+  id: number;
+  kind: number;
+  name: string;
+  owner: number;
+  known: boolean;
+  pop: number;
+  fort: number;
+  faith: number;
+  loyalty: number;
+  shield: number;
+  route: boolean;
+  crisis: number;
+};
+type Mission =
+  "explore" | "colonize" | "attack" | "trade" | "raid" | "resupply";
+export type Fleet = {
+  from: number;
+  to: number;
+  god: number;
+  mission: Mission;
+  start: number;
+  arrival: number;
+  end: number;
+  strength: number;
+  boost: number;
+};
+export type Realm = {
+  war: boolean;
+  time: number;
+  rng: number;
+  lands: Land[];
+  ships: Fleet[];
+  pacts: number[];
+  gold: number;
+  earned: number;
+  history: string[];
+  next: number;
+  peace: number;
+  tide: number;
+  rituals: number;
+  rank: number;
+  victories: string[];
+  legacy: number;
+  energy: number[];
+  cooldown: number;
+};
+export function generate(seed: number, legacy = 0): Realm {
+  const r: Realm = {
+    war: false,
+    time: 0,
+    rng: (seed ^ 0x51fa72) >>> 0,
+    lands: [],
+    ships: [],
+    gold: 40 + 10 * legacy,
+    earned: 0,
+    history: ["Le port est ouvert. Explorez les îles voilées."],
+    next: 750,
+    peace: 0,
+    tide: 0,
+    rituals: 0,
+    rank: 5,
+    pacts: [],
+    victories: [],
+    legacy,
+    energy: gods.map(() => 60),
+    cooldown: 0,
+  };
+  const pool = [1, 2, 3, 4, 5, 6, 7, 8];
+  const owners = [0, -1, -1, 1, 2, 3, 4, 5, -1];
+  const coords = [
+    [0, 0],
+    [-10, 0],
+    [0, 10],
+    [10, -10],
+    [-10, 10],
+    [10, 0],
+    [-10, -10],
+    [10, 10],
+    [0, -10],
+  ];
+  // Rotate and reflect the geography without moving the capital.
+  const angle = (Math.floor(random(r) * 4) * Math.PI) / 2,
+    sign = random(r) < 0.5 ? -1 : 1;
+  for (const [id, [u, v]] of coords.entries()) {
+    const kind = id
+      ? pool.splice(Math.floor(random(r) * pool.length), 1)[0]
+      : 0;
+    const owner = owners[id];
+    const x = id
+      ? Math.round((u * Math.cos(angle) - v * Math.sin(angle)) * sign) +
+        random(r) * 1.6 -
+        0.8
+      : 0;
+    const z = id
+      ? Math.round(v * Math.cos(angle) + u * Math.sin(angle)) +
+        random(r) * 1.6 -
+        0.8
+      : 0;
+    r.lands.push({
+      id,
+      x,
+      z,
+      name: names[kind],
+      kind,
+      owner,
+      known: [0, 1, 3, 5].includes(id),
+      pop: owner < 0 ? 0 : 14 + Math.floor(random(r) * 12),
+      fort: owner === 3 ? 2 : 1,
+      faith: owner === 0 ? 100 : owner === 1 ? 35 : 0,
+      loyalty: 100,
+      shield: 0,
+      route: false,
+      crisis: 0,
+    });
+  }
+  return r;
+}
+export function realm(s: State) {
+  if (!s.realm) {
+    s.realm = generate(s.seed, s.legacy);
+    s.realm.lands[0].pop = s.people.length;
+  }
+  return s.realm;
+}
+const owned = (r: Realm) => r.lands.filter((l) => l.owner === 0);
+const allied = (r: Realm, l: Land) => r.pacts.includes(l.owner);
+export function totals(r: Realm) {
+  const population = r.lands.reduce((a, l) => a + l.pop, 0);
+  const believers = r.lands.reduce((a, l) => a + l.pop * l.faith, 0);
+  const allies = r.lands.filter((l) => allied(r, l)).length;
+  const colonies = owned(r).length;
+  const routes = r.lands.filter((l) => l.route).length;
+  return {
+    population,
+    belief: population ? Math.floor(believers / population) : 0,
+    allies,
+    colonies,
+    routes,
+    reach: colonies + allies,
+  };
+}
+function news(r: Realm, msg: string) {
+  r.history.unshift(msg);
+  if (r.history.length > 14) r.history.pop();
+}
+export const hostile = (f: Fleet) =>
+  f.mission === "raid" || f.mission === "attack";
+export function warning(r: Realm) {
+  return r.ships.find((f) => f.mission === "raid" && r.lands[f.to].owner === 0);
+}
+export function defense(l: Land, r: Realm) {
+  return (
+    8 +
+    Math.floor(l.pop * 0.55) +
+    l.fort * 7 +
+    (l.owner === 4 ? 6 : 0) +
+    (l.owner === 0 ? 2 * r.pacts.length : 0)
+  );
+}
+export function might(s: State) {
+  return (
+    15 +
+    Math.min(23, Math.floor(s.people.length * 0.38)) +
+    Math.floor(
+      s.people.reduce((a, p) => a + p.faith, 0) /
+        Math.max(1, s.people.length) /
+        9,
+    )
+  );
+}
+function sail(
+  r: Realm,
+  from: number,
+  to: number,
+  mission: Mission,
+  strength = 0,
+) {
+  const god = r.lands[from].owner;
+  const duration = Math.round(45 + dist(r.lands[from], r.lands[to]) * 5);
+  const arrival =
+    r.time +
+    (god === 0 && r.tide > r.time ? Math.floor(duration / 2) : duration);
+  r.ships.push({
+    from,
+    to,
+    mission,
+    god,
+    start: r.time,
+    arrival,
+    end: arrival + (["attack", "raid"].includes(mission) ? 100 : 0),
+    strength,
+    boost: 0,
+  });
+}
+function progress(s: State, r: Realm) {
+  r.lands[0].pop = s.people.length;
+  const { belief, colonies, reach, routes } = totals(r);
+  if (s.level < 5) return;
+  const target = Math.min(10, 4 + reach);
+  if (target > r.rank) {
+    r.rank = target;
+    news(r, "Niveau " + r.rank + " · " + ranks[r.rank - 6]);
+  }
+  const victories: [string, boolean][] = [
+    ["Territoire", colonies >= r.lands.length * 0.8],
+    ["Foi", belief >= 80 && r.lands.filter((l) => l.known).length >= 6],
+    [
+      "Diplomatie",
+      new Set(r.lands.filter((l) => allied(r, l)).map((l) => l.owner)).size >=
+        2 && r.lands.every((l) => l.owner <= 0 || allied(r, l)),
+    ],
+    ["Commerce", routes >= 5 && r.earned >= 360],
+    ["Divinité", r.rank === 10 && r.rituals >= 10],
+  ];
+  for (const [title, ok] of victories)
+    if (ok && !r.victories.includes(title)) {
+      r.victories.push(title);
+      news(r, "Victoire · " + title + " ! Ascension disponible.");
+    }
+}
+function route(r: Realm, s: State, l: Land) {
+  const yieldGold = [0, 3, 3, 4, 8, 4, 10, 5, 3, 8][l.kind];
+  if (l.kind === 1) s.wood += 12;
+  if (l.kind === 2) s.food += 16;
+  if (l.kind === 3) s.stone += 10;
+  if (l.kind === 5 || l.kind === 7) s.stone += 6;
+  if (l.kind === 7) s.wood += 6;
+  if (l.kind === 8) s.glory += 25;
+  if (l.kind === 9) s.glory += 20;
+  r.earned += yieldGold;
+  r.gold += yieldGold;
+}
+function settle(s: State, r: Realm, f: Fleet) {
+  const l = r.lands[f.to],
+    name = l.name;
+  if (f.mission === "explore") {
+    l.known = true;
+    news(r, name + " découverte · " + biomes[l.kind]);
+    return;
+  }
+  if (f.mission === "trade") {
+    const port = r.lands[f.from];
+    if (port.route && (port.owner === 0 || allied(r, port))) route(r, s, port);
+    return;
+  }
+  if (f.mission === "resupply") {
+    if (l.owner === 0) {
+      l.loyalty = Math.min(100, l.loyalty + 40);
+      l.crisis = 0;
+      news(r, name + " ravitaillée.");
+    }
+    return;
+  }
+  if (f.mission === "colonize") {
+    if (l.owner === -1) {
+      l.owner = f.god;
+      l.pop = 5;
+      l.fort = 0;
+      l.loyalty = 90;
+      l.faith = f.god === 0 ? 100 : 0;
+      if (l.known) news(r, gods[f.god] + " · Colonie fondée sur " + name);
+    }
+    return;
+  }
+  if (
+    l.owner === f.god ||
+    l.owner < 0 ||
+    (f.god === 0 && allied(r, l)) ||
+    (l.owner === 0 && r.pacts.includes(f.god))
+  )
+    return;
+  const repelled = l.shield > r.time || f.strength + f.boost <= defense(l, r);
+  if (repelled) {
+    if (l.known) news(r, name + " · Assaut de " + gods[f.god] + " repoussé.");
+    return;
+  }
+  if (l.id === 0) {
+    s.food = Math.floor(s.food * 0.65);
+    s.wood = Math.floor(s.wood * 0.65);
+    r.gold = Math.floor(r.gold * 0.75);
+    news(r, "Capitale pillée ! Réserves et or perdus.");
+    return;
+  }
+  const lost = l.owner === 0;
+  l.owner = f.god;
+  l.route = false;
+  l.loyalty = lost ? 65 : 48;
+  l.faith = f.god === 0 ? 100 : 15;
+  l.fort = Math.max(0, l.fort - 1);
+  l.crisis = 0;
+  if (l.known)
+    news(
+      r,
+      (lost ? "Colonie perdue · " : "") +
+        name +
+        " passe sous la bannière de " +
+        gods[f.god] +
+        ".",
+    );
+}
+function rivalTurn(s: State, r: Realm) {
+  r.next = r.time + 430 + Math.floor(random(r) * 260);
+  const rivals = r.lands.filter((l) => l.owner > 0 && r.energy[l.owner] >= 30);
+  if (!rivals.length) return;
+  const challenger =
+    r.war &&
+    r.lands.find((l) => l.owner === 3 && !allied(r, l) && r.energy[3] >= 30);
+  const origin =
+      challenger && random(r) < 0.45
+        ? challenger
+        : rivals[Math.floor(random(r) * rivals.length)],
+    god = origin.owner;
+  const free = r.lands.filter(
+    (l) => l.owner < 0 && l.id !== 1 && !r.ships.some((f) => f.to === l.id),
+  );
+  if (free.length && (god === 2 || random(r) < 0.25)) {
+    sail(r, origin.id, free[0].id, "colonize");
+    r.energy[god] -= 30;
+    return;
+  }
+  const subjects = owned(r).filter((l) => l.id);
+  if (god === 1 || allied(r, origin)) {
+    if (origin.route) r.gold += 5;
+    if (allied(r, origin) && subjects.length)
+      subjects[0].loyalty = Math.min(100, subjects[0].loyalty + 10);
+    return;
+  }
+  if (r.peace > r.time) return;
+  const canRaid = s.level >= 5 && (subjects.length > 0 || r.war);
+  if (canRaid && god === 5 && subjects.length && random(r) < 0.5) {
+    const target = subjects[Math.floor(random(r) * subjects.length)];
+    target.loyalty = Math.max(0, target.loyalty - 18);
+    r.energy[god] -= 30;
+    news(r, "Umbra sème la discorde à " + target.name);
+    return;
+  }
+  const targets = r.lands.filter(
+    (l) => l.owner > 0 && l.owner !== god && !allied(r, l),
+  );
+  const target =
+    canRaid && (god === 3 || random(r) < 0.6)
+      ? subjects.length && random(r) < 0.8
+        ? subjects[Math.floor(random(r) * subjects.length)]
+        : r.lands[0]
+      : targets[Math.floor(random(r) * targets.length)];
+  if (!target || r.ships.some((f) => f.to === target.id && hostile(f))) return;
+  r.energy[god] -= 30;
+  sail(
+    r,
+    origin.id,
+    target.id,
+    "raid",
+    25 + Math.floor(random(r) * 14) + (god === 3 ? 18 : 0),
+  );
+  if (target.owner === 0) {
+    origin.known = true;
+    news(r, "⚠ " + gods[god] + " attaque " + target.name + " !");
+  }
+}
+export function advance(s: State) {
+  const r = s.realm;
+  if (!r) return;
+  r.time++;
+  if (r.time % 10 === 0) {
+    for (const f of r.ships) if (r.time >= f.end) settle(s, r, f);
+    r.ships = r.ships.filter((f) => r.time < f.end);
+    progress(s, r);
+    if (r.time >= r.next) rivalTurn(s, r);
+  }
+  if (r.time % 200 !== 0) return;
+  r.gold += 2;
+  for (let g = 1; g < gods.length; g++)
+    r.energy[g] = Math.min(100, r.energy[g] + 14);
+  const colonies = owned(r).length - 1;
+  for (const l of r.lands) {
+    if (!l.id || l.owner === -1) continue;
+    if (l.pop < 12 + 8 * l.fort && l.loyalty >= 50) l.pop++;
+    if (l.route && (l.owner === 0 || allied(r, l))) sail(r, l.id, 0, "trade");
+    if (l.owner !== 0) continue;
+    const upkeep = 2 + Math.floor(l.pop / 10);
+    const hungry = s.food < upkeep;
+    if (!hungry) s.food -= upkeep;
+    l.loyalty = Math.min(
+      100,
+      l.loyalty +
+        (hungry
+          ? -18
+          : l.fort + Number(l.route) * 2 - Math.max(1, colonies - 2)) -
+        (l.crisis ? 8 : 0),
+    );
+    if (l.loyalty <= 0) {
+      l.owner = 1 + Math.floor(random(r) * 5);
+      l.faith = 20;
+      l.loyalty = 70;
+      l.route = false;
+      l.crisis = 0;
+      news(r, l.name + " se soulève et quitte le royaume !");
+    } else if (!l.crisis && random(r) < 0.055) {
+      l.crisis = 1;
+      news(r, l.name + " en pénurie. Envoyez des vivres !");
+    }
+  }
+}
+export type Order = {
+  id: string;
+  title: string;
+  cost: string;
+  reason: string;
+  execute: () => string;
+};
+export function orders(s: State, id: number) {
+  const r = realm(s),
+    l = r.lands[id],
+    items: Order[] = [];
+  const target = r.ships.find((f) => f.to === id && hostile(f));
+  const busy = r.ships.some((f) => f.to === id && f.mission !== "trade");
+  const own = l.owner === 0,
+    friend = allied(r, l);
+  const costNames = {
+    food: "vivres",
+    wood: "bois",
+    stone: "pierres",
+    gold: "or",
+    energy: "énergie",
+    glory: "ferveur",
+  };
+  type Price = Partial<Record<keyof typeof costNames, number>>;
+  function add(
+    key: string,
+    title: string,
+    price: Price,
+    action: () => void,
+    reason = "",
+  ) {
+    const coins = Object.keys(price) as (keyof Price)[];
+    const cost = coins.map((k) => price[k] + " " + costNames[k]).join(" · ");
+    for (const k of coins)
+      if (
+        (k === "gold" ? r.gold : k === "glory" ? s.glory - 85 : s[k]) <
+          price[k]! &&
+        !reason
+      )
+        reason =
+          k === "glory" ? "Conserver 85 ferveur" : "Manque de " + costNames[k];
+    items.push({
+      id: key,
+      title,
+      cost,
+      reason,
+      execute: () => {
+        if (reason) return reason;
+        for (const k of coins)
+          if (k === "gold") r.gold -= price[k]!;
+          else s[k] -= price[k]!;
+        news(r, title + " · " + l.name);
+        action();
+        progress(s, r);
+        return r.history[0];
+      },
+    });
+  }
+  function miracle(
+    key: string,
+    title: string,
+    rank: number,
+    energy: number,
+    action: () => void,
+  ) {
+    add(
+      key,
+      title,
+      { energy, glory: 30 },
+      () => {
+        r.cooldown = r.time + 100;
+        r.rituals++;
+        action();
+      },
+      r.rank < rank
+        ? "Rang " + rank
+        : r.cooldown > r.time
+          ? "Recharge " + Math.ceil((r.cooldown - r.time) / 10) + " s"
+          : "",
+    );
+  }
+  if (!l.known) {
+    add(
+      "explore",
+      "Explorer",
+      { wood: 4, food: 4 },
+      () => sail(r, 0, id, "explore"),
+      busy ? "Navire en route" : "",
+    );
+    return items;
+  }
+  if (l.owner === -1) {
+    add(
+      "settle",
+      "Fonder une colonie",
+      { wood: 18, food: 24, stone: 6 },
+      () => {
+        s.people.splice(-5);
+        sail(r, 0, id, "colonize");
+      },
+      busy
+        ? "Navire en route"
+        : s.level < 4
+          ? "Village niveau 4"
+          : s.people.length < 12
+            ? "12 habitants requis"
+            : "",
+    );
+    return items;
+  }
+  if (own && target) {
+    add(
+      "defend",
+      "Renforcer la défense",
+      { stone: 10, food: 12 },
+      () => {
+        target.boost -= 18;
+      },
+      target.boost < 0 ? "Déjà renforcée" : "",
+    );
+  }
+  if (own && id) {
+    add(
+      "supply",
+      "Ravitailler · +40 loyauté",
+      { food: 16 },
+      () => sail(r, 0, id, "resupply"),
+      r.ships.some((f) => f.to === id && f.mission === "resupply")
+        ? "En route"
+        : "",
+    );
+    add(
+      "build",
+      "Fortifier · +7 défense",
+      { stone: 16, wood: 12 },
+      () => l.fort++,
+      l.fort >= 4 ? "Maximum" : "",
+    );
+  }
+  if ((own || friend) && id && !l.route)
+    add(
+      "route",
+      "Ouvrir une route",
+      { wood: 14, gold: 8 },
+      () => {
+        l.route = true;
+      },
+      s.level < 4 ? "Village niveau 4" : "",
+    );
+  if (!own) {
+    {
+      add(
+        "aid",
+        "Offrande · +25 influence",
+        { food: 14, gold: 5 },
+        () => {
+          l.faith = Math.min(100, l.faith + 25);
+        },
+        l.faith === 100 ? "Déjà fidèle" : "",
+      );
+      if (!friend)
+        add(
+          "pact",
+          "Alliance avec " + gods[l.owner],
+          { gold: 15 },
+          () => {
+            r.pacts.push(l.owner);
+            r.ships = r.ships.filter(
+              (f) =>
+                !hostile(f) ||
+                !(
+                  (f.god === l.owner && r.lands[f.to].owner === 0) ||
+                  (f.god === 0 && r.lands[f.to].owner === l.owner)
+                ),
+            );
+          },
+          s.level < 5
+            ? "Village niveau 5"
+            : l.faith < 50
+              ? "50 % d’influence"
+              : "",
+        );
+    }
+    add(
+      "unite",
+      "Rattachement pacifique",
+      { gold: 18 },
+      () => {
+        l.owner = 0;
+        l.loyalty = 95;
+        l.faith = 100;
+      },
+      s.level < 5
+        ? "Village niveau 5"
+        : busy
+          ? "Expédition en cours"
+          : l.faith < 100
+            ? "100 % d’influence"
+            : "",
+    );
+    if (!friend) {
+      add(
+        "attack",
+        "Offensive · force " + might(s),
+        { wood: 20, food: 26, gold: 8 },
+        () => {
+          r.war = true;
+          r.next = Math.min(r.next, r.time + 300);
+          sail(r, 0, id, "attack", might(s));
+          l.faith = Math.max(0, l.faith - 30);
+          for (const other of r.lands)
+            if (other.owner > 0 && other !== l)
+              other.faith = Math.max(0, other.faith - 5);
+        },
+        s.level < 5
+          ? "Village niveau 5"
+          : busy || r.ships.some((f) => f.mission === "attack")
+            ? "Offensive en cours"
+            : r.peace > r.time
+              ? "Trêve active"
+              : s.people.length < 12
+                ? "12 habitants requis"
+                : "",
+      );
+    } else
+      add("break", "Rompre le pacte", {}, () => {
+        r.pacts = r.pacts.filter((g) => g !== l.owner);
+        for (const other of r.lands)
+          if (other.owner === l.owner) {
+            other.route = false;
+            other.faith = 0;
+          }
+      });
+    miracle(
+      "convert",
+      "Conversion · +45 influence",
+      6,
+      35,
+      () => (l.faith = Math.min(100, l.faith + 45)),
+    );
+  }
+  if (own && s.level >= 5)
+    miracle(
+      "shield",
+      "Bouclier · 60 s",
+      5,
+      45,
+      () => (l.shield = r.time + 600),
+    );
+  if (target) {
+    miracle(
+      "twister",
+      "Tornade · chasser la flotte",
+      7,
+      55,
+      () => (r.ships = r.ships.filter((f) => f !== target)),
+    );
+    miracle(
+      "avatar",
+      "Avatar · +30 à votre camp",
+      8,
+      60,
+      () => (target.boost += target.god === 0 ? 30 : -30),
+    );
+  }
+  if (!own && !friend)
+    miracle("eruption", "Éruption · −2 fortifications", 9, 70, () => {
+      l.fort = Math.max(0, l.fort - 2);
+      l.faith = 0;
+    });
+  if (!id) {
+    miracle(
+      "tide",
+      "Marées · navires accélérés",
+      6,
+      35,
+      () => (r.tide = r.time + 900),
+    );
+    miracle("peace", "Trêve générale · 90 s", 7, 55, () => {
+      r.peace = r.time + 900;
+      r.ships = r.ships.filter((f) => !hostile(f));
+    });
+    if (r.lands.length === 9)
+      miracle("creation", "Faire émerger Astrée", 9, 90, () => {
+        r.lands.push({
+          ...r.lands[1],
+          id: 9,
+          x: 5,
+          z: 5,
+          kind: 9,
+          name: "Astrée",
+          owner: -1,
+          pop: 0,
+          loyalty: 100,
+          known: true,
+          route: false,
+          faith: 0,
+          fort: 0,
+          crisis: 0,
+          shield: 0,
+        });
+      });
+  }
+  return items;
+}
+export function order(s: State, id: number, key: string) {
+  if (s.level < 3 || !s.realm?.lands[id]) return "Île indisponible";
+  const item = orders(s, id).find((o) => o.id === key);
+  return item ? item.execute() : "Action indisponible";
+}
+
+export function validRealm(r: Realm) {
+  try {
+    const finite = (...values: number[]) => values.every(Number.isFinite);
+    const god = (n: number) => Number.isInteger(n) && n >= 0 && n < gods.length;
+    return (
+      [9, 10].includes(r.lands.length) &&
+      r.lands[0].owner === 0 &&
+      finite(
+        r.time,
+        r.next,
+        r.rng,
+        r.gold,
+        r.earned,
+        r.rituals,
+        r.peace,
+        r.tide,
+        r.cooldown,
+        r.rank,
+      ) &&
+      r.lands.every(
+        (l, i) =>
+          l.id === i &&
+          Number.isInteger(l.kind) &&
+          typeof names[l.kind] === "string" &&
+          l.name === names[l.kind] &&
+          (l.owner === -1 || god(l.owner)) &&
+          finite(
+            l.x,
+            l.z,
+            l.pop,
+            l.fort,
+            l.faith,
+            l.loyalty,
+            l.shield,
+            l.crisis,
+          ) &&
+          l.fort <= 4,
+      ) &&
+      r.ships.every(
+        (f) =>
+          !!r.lands[f.from] &&
+          !!r.lands[f.to] &&
+          god(f.god) &&
+          finite(f.start, f.arrival, f.end, f.strength, f.boost) &&
+          f.arrival > f.start,
+      ) &&
+      r.pacts.every(god) &&
+      Array.isArray(r.history) &&
+      r.history.every((m) => typeof m === "string") &&
+      r.energy.length === gods.length &&
+      r.energy.every(Number.isFinite) &&
+      r.victories.every((v) =>
+        ["Territoire", "Foi", "Diplomatie", "Commerce", "Divinité"].includes(v),
+      )
+    );
+  } catch {
+    return false;
+  }
+}

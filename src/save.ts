@@ -1,3 +1,4 @@
+import { validRealm } from "./realm.ts";
 import type { State } from "./sim";
 const key = "little-god-v1";
 export function load(): State | null {
@@ -59,6 +60,8 @@ export function load(): State | null {
       )
     )
       return null;
+    if (s.realm && !validRealm(s.realm)) delete s.realm;
+    if (!Number.isSafeInteger(s.legacy)) delete s.legacy;
     return s;
   } catch {
     return null;

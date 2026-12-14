@@ -1,0 +1,248 @@
+#archipel {
+  position: absolute;
+  top: 64px;
+  right: max(166px, calc(env(safe-area-inset-right) + 156px));
+  color: #ffe7a4;
+  border-color: #f5c364;
+  background: linear-gradient(#1e6163, #09353e);
+  font-size: 14px;
+}
+#atlas {
+  --margin: max(10px, env(safe-area-inset-left));
+  --side: min(31vw, 300px);
+  --edge: max(10px, env(safe-area-inset-right));
+  --top: max(8px, env(safe-area-inset-top));
+  --low: max(8px, env(safe-area-inset-bottom));
+  font-size: 13px;
+  background: radial-gradient(ellipse, transparent 58%, #03213550);
+  isolation: isolate;
+}
+#bar,
+#balance,
+#waters,
+#pins,
+#info,
+#dispatch,
+#notice {
+  position: absolute;
+}
+#bar,
+#balance,
+#dispatch {
+  left: var(--margin);
+  right: calc(var(--side) + var(--edge) + 10px);
+}
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  top: var(--top);
+}
+#atlas button {
+  min-height: 37px;
+  padding: 7px 12px;
+  border-radius: 13px;
+  font-size: 13px;
+}
+#bar #report {
+  margin-right: auto;
+  color: #ffdd85;
+  font-family: Georgia, serif;
+  font-size: 16px;
+}
+#balance {
+  text-align: center;
+  top: calc(var(--top) + 44px);
+  font-size: clamp(10px, 1.55vw, 13px);
+  text-shadow: 0 2px 3px #012039;
+  color: #fff4d5;
+}
+#waters {
+  left: var(--margin);
+  right: calc(var(--side) + var(--edge) + 10px);
+  top: calc(var(--top) + 69px);
+  bottom: calc(var(--low) + 48px);
+}
+#info {
+  right: var(--edge);
+  top: var(--top);
+  bottom: var(--low);
+  width: var(--side);
+  border: 1px solid #e3c88a99;
+  border-radius: 22px;
+  padding: 15px;
+  background: linear-gradient(155deg, #123f4df7, #082333fa);
+  box-shadow: 0 5px 16px #02334350;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#info,
+#info * {
+  touch-action: pan-y;
+}
+#info h2 {
+  margin: 0 0 6px;
+  font-size: 24px;
+}
+#info p {
+  line-height: 1.45;
+  margin: 6px 0;
+  font-weight: 500;
+}
+#info p.voyage {
+  color: #ffd47d;
+}
+#info button {
+  width: 100%;
+  margin-top: 7px;
+  line-height: 1.35;
+  background: linear-gradient(#276567, #164351);
+}
+#info button[data-action="attack"],
+#info button[data-action="break"] {
+  background: linear-gradient(#8b443e, #592c35);
+}
+#info button[data-action="zoom"] {
+  background: none;
+  box-shadow: none;
+}
+#info button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+#info small {
+  display: block;
+  color: #ffdf96;
+  margin-top: 3px;
+}
+#pins {
+  inset: 0;
+  pointer-events: none;
+}
+#pins button.islet {
+  position: absolute;
+  min-width: 52px;
+  padding: 4px 9px;
+  min-height: 28px;
+  translate: -50% 75%;
+  box-shadow: 0 3px 6px #00243970;
+  border-color: var(--flag);
+  color: var(--flag);
+  background: #09253aeb;
+  font-size: 12px;
+}
+#pins button.chosen {
+  color: #2e2510;
+  background: #ffe095;
+  border-color: white;
+}
+#pins button:before {
+  content: "";
+  position: absolute;
+  inset: -40px -6px -4px;
+}
+#atlas #dispatch {
+  bottom: var(--low);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  background: #08263ddb;
+}
+#atlas .danger,
+main #archipel.danger {
+  background: #9e342b;
+  color: #ffe799;
+}
+#notice {
+  left: 50%;
+  top: 48%;
+  translate: -50% -50%;
+  background: #062336ec;
+  color: #ffda8a;
+  padding: 10px 18px;
+  pointer-events: none;
+  border-radius: 20px;
+  text-align: center;
+}
+@media (max-height: 520px), (max-width: 850px) {
+  #archipel {
+    top: 56px;
+  }
+  #atlas #info {
+    padding: 10px;
+    font-size: 12px;
+  }
+  #pins button.islet {
+    min-height: 23px;
+    font-size: 11px;
+    padding: 3px 6px;
+    translate: -50% 49%;
+  }
+  #atlas #bar button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  #balance {
+    top: calc(var(--top) + 39px);
+  }
+}
+@media (max-width: 550px) {
+  #archipel {
+    top: 98px;
+    right: 144px;
+    font-size: 12px;
+    padding: 5px 9px;
+  }
+  #main #journal {
+    max-width: calc(100vw - 253px);
+  }
+}
+@media (max-aspect-ratio: 11/10) {
+  #atlas {
+    --panelH: clamp(170px, 32dvh, 310px);
+  }
+  #atlas #info {
+    bottom: var(--low);
+    left: var(--margin);
+    width: auto;
+    top: auto;
+    height: var(--panelH);
+    padding: 13px;
+  }
+  #info h2 {
+    font-size: 20px;
+  }
+  #info button {
+    width: calc(50% - 5px);
+    margin: 4px 2px;
+    vertical-align: middle;
+    padding: 6px 4px;
+  }
+  #bar,
+  #balance,
+  #waters,
+  #dispatch {
+    right: var(--edge);
+  }
+  #waters {
+    bottom: calc(var(--panelH) + var(--low) + 46px);
+    top: calc(var(--top) + 73px);
+  }
+  #atlas #dispatch {
+    bottom: calc(var(--panelH) + var(--low) + 5px);
+    min-height: 32px;
+  }
+  #notice {
+    top: 36%;
+    width: max-content;
+    max-width: 90vw;
+  }
+  #pins button.islet {
+    translate: -50% 75%;
+  }
+}
+@media (min-width: 551px) {
+  #main #journal {
+    max-width: min(310px, calc(100vw - 299px));
+  }
+}
