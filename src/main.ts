@@ -1,3 +1,4 @@
+import { arena } from "./arena";
 import "./style.css";
 import {
   create,
@@ -232,6 +233,13 @@ const paths = [
   "M2 13L16 2L14 7L23 2L18 10L22 9L13 21M15 16A6 6 0 1 1 3 16A6 6 0 1 1 15 16M6 15L8 13",
   "M2 8H14A3 3 0 1 0 11 5M3 12H20A2 2 0 1 0 18 10M5 16H14A3 3 0 1 1 11 19",
 ];
+const trials = arena(s, game, paths, () => {
+  power = -1;
+  focus = undefined;
+  until = 0;
+  persist();
+  hud();
+});
 const guide = [
   "Éteint les feux et combat la sécheresse",
   "Plante des arbres sur les terres libres",
@@ -376,6 +384,13 @@ document.onvisibilitychange = () => {
 };
 window.addEventListener("keydown", (e) => {
   if (title || dialog.open) return;
+  if (trials.active()) {
+    if (e.code === "Space" || e.key === "Escape") {
+      e.preventDefault();
+      trials.pause();
+    }
+    return;
+  }
   if (el("main").hidden) {
     if (e.key === "Escape") el("main").hidden = false;
     return;
@@ -395,6 +410,11 @@ let last = performance.now(),
 function frame(now: number) {
   const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
   last = now;
+  if (trials.active()) {
+    trials.frame(dt);
+    requestAnimationFrame(frame);
+    return;
+  }
   const stopped = dialog.open || pause || document.hidden;
   if (!title && !stopped) {
     const entries = s.log[0],
