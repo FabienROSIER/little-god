@@ -1,5 +1,12 @@
 import { random, type Point, dist } from "./world.ts";
-import type { State } from "./sim.ts";
+import {
+  localLife,
+  townFor,
+  developTown,
+  settlement,
+  localSeed,
+} from "./settlement.ts";
+import type { State, Person } from "./sim.ts";
 
 export const gods = ["Vous", "Soléa", "Néréos", "Kharos", "Sylva", "Umbra"];
 export const temper = [
@@ -57,6 +64,8 @@ const names = [
   "Astrée",
 ];
 export type Land = Point & {
+  town?: State;
+  workshop?: boolean;
   id: number;
   kind: number;
   name: string;
@@ -73,6 +82,9 @@ export type Land = Point & {
 type Mission =
   "explore" | "colonize" | "attack" | "trade" | "raid" | "resupply";
 export type Fleet = {
+  founders?: Person[];
+  intervention?: "grace" | "surge";
+  invoked?: number;
   from: number;
   to: number;
   god: number;
@@ -182,6 +194,7 @@ export function realm(s: State) {
     s.realm = generate(s.seed, s.legacy);
     s.realm.lands[0].pop = s.people.length;
   }
+  for (const l of s.realm.lands) if (l.id && l.owner >= 0) townFor(s.seed, l);
   return s.realm;
 }
 const owned = (r: Realm) => r.lands.filter((l) => l.owner === 0);
@@ -222,8 +235,10 @@ export function defense(l: Land, r: Realm) {
   );
 }
 export function resistance(l: Land, r: Realm, f: Fleet) {
-  const force = Math.max(0, f.strength + f.boost);
-  const guard = defense(l, r);
+  const bonus =
+    f.intervention === "grace" ? 7 : f.intervention === "surge" ? 18 : 0;
+  const force = Math.max(0, f.strength + f.boost + (f.god === 0 ? bonus : 0));
+  const guard = defense(l, r) + (l.owner === 0 ? bonus : 0);
   const protectedUntilEnd = l.shield > Math.ceil(f.end / 10) * 10;
   return {
     force,
@@ -310,6 +325,18 @@ function route(r: Realm, s: State, l: Land) {
   if (l.kind === 7) s.wood += 6;
   if (l.kind === 8) s.glory += 25;
   if (l.kind === 9) s.glory += 20;
+  if (
+    l.owner === 0 &&
+    l.workshop &&
+    l.town &&
+    l.town.wood >= 8 &&
+    l.town.stone >= 4
+  ) {
+    l.town.wood -= 8;
+    l.town.stone -= 4;
+    r.earned += 5;
+    r.gold += 5;
+  }
   r.earned += yieldGold;
   r.gold += yieldGold;
 }
@@ -330,6 +357,7 @@ function settle(s: State, r: Realm, f: Fleet) {
     if (l.owner === 0) {
       l.loyalty = Math.min(100, l.loyalty + 40);
       l.crisis = 0;
+      townFor(s.seed, l).food += 16;
       news(r, name + " ravitaillée.");
     }
     return;
@@ -338,6 +366,7 @@ function settle(s: State, r: Realm, f: Fleet) {
     if (l.owner === -1) {
       l.owner = f.god;
       l.pop = 5;
+      l.town = settlement(localSeed(s.seed, l.id), l, f.founders);
       l.fort = 0;
       l.loyalty = 90;
       l.faith = f.god === 0 ? 100 : 0;
@@ -354,6 +383,8 @@ function settle(s: State, r: Realm, f: Fleet) {
     return;
   const { repelled } = resistance(l, r, f);
   if (repelled) {
+    if (f.intervention === "grace" && l.owner === 0 && l.id)
+      l.loyalty = Math.min(100, l.loyalty + 20);
     if (l.known) news(r, name + " · Assaut de " + gods[f.god] + " repoussé.");
     return;
   }
@@ -375,7 +406,8 @@ function settle(s: State, r: Realm, f: Fleet) {
   const lost = l.owner === 0;
   l.owner = f.god;
   l.route = false;
-  l.loyalty = lost ? 65 : 48;
+  l.loyalty = lost ? 65 : f.intervention === "grace" ? 68 : 48;
+  l.workshop = false;
   l.faith = f.god === 0 ? 100 : 15;
   l.fort = Math.max(0, l.fort - 1);
   l.crisis = 0;
@@ -455,6 +487,7 @@ export function advance(s: State) {
   const r = s.realm;
   if (!r) return;
   r.time++;
+  localLife(s.seed, r);
   if (r.time % 10 === 0) {
     for (const f of r.ships) if (r.time >= f.end) settle(s, r, f);
     r.ships = r.ships.filter((f) => r.time < f.end);
@@ -472,7 +505,11 @@ export function advance(s: State) {
   const colonies = owned(r).length - 1;
   for (const l of r.lands) {
     if (!l.id || l.owner === -1) continue;
-    if (l.pop < 12 + 8 * l.fort && l.loyalty >= 50) l.pop++;
+    const event = developTown(s.seed, l);
+    if (event && l.town) {
+      l.town.log.unshift(event);
+      l.town.log.length = Math.min(5, l.town.log.length);
+    }
     if (l.route && (l.owner === 0 || allied(r, l))) sail(r, l.id, 0, "trade");
     if (l.owner !== 0) continue;
     const upkeep = 2 + Math.floor(l.pop / 10);
@@ -491,7 +528,10 @@ export function advance(s: State) {
       news(r, l.name + " · Secours par la route commerciale (12 or).");
     }
     const hungry = s.food < upkeep;
-    if (!hungry) s.food -= upkeep;
+    if (!hungry) {
+      s.food -= upkeep;
+      townFor(s.seed, l).food += upkeep;
+    }
     l.loyalty = Math.min(
       100,
       l.loyalty +
@@ -501,6 +541,7 @@ export function advance(s: State) {
         (l.crisis ? 8 : 0),
     );
     if (l.loyalty <= 0) {
+      l.workshop = false;
       l.owner = 1 + Math.floor(random(r) * 5);
       l.faith = 20;
       l.loyalty = 70;
@@ -613,8 +654,8 @@ export function orders(s: State, id: number) {
       "Fonder une colonie",
       { wood: 18, food: 24, stone: 6 },
       () => {
-        s.people.splice(-5);
         sail(r, 0, id, "colonize");
+        r.ships.at(-1)!.founders = s.people.splice(-5);
       },
       busy
         ? "Navire en route"
@@ -625,6 +666,35 @@ export function orders(s: State, id: number) {
             : "",
     );
     return items;
+  }
+  if (
+    target &&
+    (own || target.god === 0) &&
+    r.time < target.end &&
+    !target.intervention &&
+    !resistance(l, r, target).protectedUntilEnd
+  ) {
+    const late = target.end - r.time <= 50;
+    add(
+      "grace",
+      id ? "Grâce · +7 et +20 loyauté si victoire" : "Grâce · +7 défense",
+      { energy: 20 },
+      () => {
+        target.intervention = "grace";
+        target.invoked = r.time;
+      },
+      late ? "Trop tard" : "",
+    );
+    add(
+      "surge",
+      "Élan final · +18",
+      { energy: 40 },
+      () => {
+        target.intervention = "surge";
+        target.invoked = r.time;
+      },
+      late ? "" : "Dans " + Math.ceil((target.end - r.time - 50) / 10) + " s",
+    );
   }
   if (own && target) {
     add(
@@ -644,12 +714,12 @@ export function orders(s: State, id: number) {
   if (own && id) {
     add(
       "supply",
-      "Ravitailler · +40 loyauté",
+      "Ravitailler · +16 vivres et +40 loyauté",
       { food: 16 },
       () => sail(r, 0, id, "resupply"),
       r.ships.some((f) => f.to === id && f.mission === "resupply")
         ? "En route"
-        : !l.crisis && l.loyalty === 100
+        : !l.crisis && l.loyalty === 100 && townFor(s.seed, l).food >= l.pop
           ? "Loyauté maximale"
           : "",
     );
@@ -660,6 +730,38 @@ export function orders(s: State, id: number) {
       () => l.fort++,
       l.fort >= 4 ? "Maximum" : "",
     );
+  }
+  if (own && id && !target) {
+    const town = townFor(s.seed, l);
+    add(
+      "feast",
+      "Fête · 12 vivres locaux pour +15 loyauté",
+      {},
+      () => {
+        town.food -= 12;
+        l.loyalty = Math.min(100, l.loyalty + 15);
+        for (const p of town.people) {
+          p.bless = 100;
+          p.fatigue = 0;
+        }
+      },
+      town.food < 12 + l.pop
+        ? "Préserver les vivres locaux"
+        : l.loyalty >= 100
+          ? "Loyauté maximale"
+          : "",
+    );
+    if (l.route)
+      add(
+        "workshop",
+        l.workshop
+          ? "Suspendre l’atelier"
+          : "Atelier · 8 bois et 4 pierres locaux pour 5 or",
+        {},
+        () => {
+          l.workshop = !l.workshop;
+        },
+      );
   }
   if ((own || friend) && id && !l.route)
     add(
@@ -824,6 +926,8 @@ export function orders(s: State, id: number) {
       miracle("creation", "Faire émerger Astrée", 9, 90, () => {
         r.lands.push({
           ...r.lands[1],
+          town: undefined,
+          workshop: false,
           id: 9,
           x: 5,
           z: 5,
@@ -888,6 +992,9 @@ export function validRealm(r: Realm) {
             l.shield,
             l.crisis,
           ) &&
+          Number.isInteger(l.pop) &&
+          l.pop >= 0 &&
+          l.pop <= 60 &&
           l.fort <= 4,
       ) &&
       r.ships.every(
@@ -896,6 +1003,7 @@ export function validRealm(r: Realm) {
           !!r.lands[f.to] &&
           god(f.god) &&
           finite(f.start, f.arrival, f.end, f.strength, f.boost) &&
+          (!f.intervention || ["grace", "surge"].includes(f.intervention)) &&
           f.arrival > f.start,
       ) &&
       r.pacts.every(god) &&

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { height } from "./world";
 import { batch } from "./models";
 import { flags, resistance, hostile, type Realm, type Land } from "./realm";
 import { province } from "./province";
@@ -19,7 +20,8 @@ export function chart(
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.012;
-  let shadowClock = 0,
+  let focus = 0,
+    shadowClock = 0,
     yaw = 0;
 
   const sea = new T.ShaderMaterial({
@@ -61,7 +63,7 @@ export function chart(
     return [((1 + pos.x) * innerWidth) / 2, ((1 - pos.y) * innerHeight) / 2];
   }
   function ship(x: number, z: number, yaw: number, c: number, size: number) {
-    const y = 0.38 + Math.sin(t * 3 + x) * 0.06;
+    const y = size * (0.18 + Math.sin(t * 3 + x) * 0.035);
     put("stone", 0x663525, x, y, z, 0.77 * size, 0.52 * size, 1.86 * size, yaw);
     put(
       "pole",
@@ -132,13 +134,19 @@ export function chart(
     stretch = zoom
       ? 1
       : Math.max(1, Math.min(1.86, (rect.width / rect.height) * 0.87));
+    const action = zoom && r.ships.find((f) => f.to === selected && hostile(f));
+    const goal = action
+      ? Math.min(1, Math.max(0, 1 - (action.arrival - r.time) / 40))
+      : 0;
+    focus =
+      !zoom || !dt ? goal : focus + (goal - focus) * (1 - Math.exp(-7 * dt));
     const land = r.lands[selected],
       u = zoom ? land.x : 0,
-      w = zoom ? land.z : 0;
-    const tilt = zoom ? 0.79 : 0.98;
+      w = zoom ? land.z + focus * 1.78 : 0;
+    const tilt = zoom ? 0.79 - focus * 0.18 : 0.98;
     const scale = Math.min(
-      rect.width / (zoom ? 8.6 : 32),
-      rect.height / (zoom ? 6.8 : 28),
+      rect.width / (zoom ? 8.6 - focus * 3.35 : 32),
+      rect.height / (zoom ? 6.8 - focus * 2.9 : 28),
     );
     const span = innerHeight / scale,
       width = innerWidth / scale;
@@ -240,16 +248,83 @@ export function chart(
         a.z + Math.cos(angle) * offset,
         angle,
         flags[f.god],
-        1.18,
+        zoom ? 0.52 : 1.18,
       );
+      if (hostile(f) && (!zoom || b.id === selected)) {
+        const cx = horizontal(b),
+          cz = b.z + 2.54;
+        if (f.intervention) {
+          const color = f.intervention === "grace" ? 0x71ffdc : 0xf9aeff;
+          for (let j = 0; j < 36; j++) {
+            const a = (j * TAU) / 36 + t * 1.6,
+              d =
+                1.48 +
+                0.12 * Math.sin(t * 5 + j) -
+                Math.max(0, 1 - (r.time - (f.invoked ?? 0)) / 12);
+            const phase = (j / 36 + t * 0.56) % 1;
+            put(
+              "light",
+              color,
+              cx + Math.cos(a) * d,
+              0.35 + phase * 1.3,
+              cz + Math.sin(a) * d * 0.55,
+              0.08 * (1 - phase) + 0.025,
+            );
+          }
+        }
+        if (p === 1) {
+          const phase = (r.time - f.arrival) / 100;
+          for (let j = 0; j < 22; j++) {
+            const a = j * 2.4,
+              drift = (t * 0.9 + j * 0.047) % 1;
+            put(
+              "ball",
+              0xe6b476,
+              cx + Math.cos(a) * (drift + 0.28),
+              0.25 + drift * 0.36,
+              cz + Math.sin(a) * 0.35,
+              0.17 * (1 - drift),
+            );
+            if (phase > 0.5)
+              put(
+                "light",
+                0xffd685,
+                cx + Math.sin(a) * drift,
+                0.5 + drift * 0.65,
+                cz + Math.cos(a) * drift,
+                0.045 * (1 - drift),
+              );
+          }
+          for (let j = 0; j < 28; j++) {
+            const d = (phase * 2) % 1;
+            put(
+              "light",
+              0xffecb2,
+              cx + Math.cos((j * TAU) / 28) * d * 1.87,
+              0.36,
+              cz + Math.sin((j * TAU) / 28) * d * 0.7,
+              0.079 * (1 - d),
+            );
+          }
+        }
+      }
       if (hostile(f) && p === 1 && (!zoom || b.id === selected)) {
         const sign = resistance(b, r, f).repelled ? 1 : -1;
-        const push = sign * Math.max(0, (r.time - f.arrival) / 100 - 0.5) * 0.8;
+        const push =
+          sign * Math.max(0, (r.time - f.arrival) / 100 - 0.5) * 0.45;
         for (let i = 0; i < 12; i++) {
           const k = i % 2 ? 1 : -1,
             u = horizontal(b) + (Math.floor(i / 2) - 2.5) * 0.31,
-            v = b.z + 2.32 + push + k * (0.25 + 0.14 * Math.sin(t * 5 + i));
-          const y = 0.42 + 0.04 * Math.sin(i + t * 10),
+            v = b.z + 2.54 + push + k * (0.21 + 0.1 * Math.sin(t * 5 + i));
+          const seed = b.id ? (b.town?.seed ?? capital.seed) : capital.seed;
+          const y =
+              Math.max(
+                0,
+                height(seed, (u - horizontal(b)) / 0.356, (v - b.z) / 0.356) *
+                  0.356,
+              ) +
+              0.145 +
+              0.035 * Math.sin(i + t * 10),
             c = flags[k === 1 ? f.god : b.owner] ?? 0xdddddd;
           for (const leg of [-1, 1])
             put(
@@ -295,8 +370,33 @@ export function chart(
     parts.flush();
     renderer.render(scene, camera);
   }
+  function pick(l: Land, x: number, y: number) {
+    const town = l.id ? l.town : capital;
+    if (!town) return;
+    let best = 19,
+      person: State["people"][number] | undefined;
+    for (const p of town.people) {
+      pos
+        .set(
+          l.x + p.x * 0.356,
+          (height(town.seed, p.x, p.z) + 0.49) * 0.356,
+          l.z + p.z * 0.356,
+        )
+        .project(camera);
+      const d = Math.hypot(
+        ((pos.x + 1) * innerWidth) / 2 - x,
+        ((1 - pos.y) * innerHeight) / 2 - y,
+      );
+      if (d < best) {
+        best = d;
+        person = p;
+      }
+    }
+    return person;
+  }
   return {
     render,
+    pick,
     project,
     rotate: (delta: number) => {
       yaw += delta;

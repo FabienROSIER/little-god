@@ -31,7 +31,19 @@ La prévision compare les forces actuelles. La population et les interventions p
 
 Chaque fortification d’une colonie ajoute dix points de défense. Une route commerciale et deux fortifications permettent des secours automatiques en cas de pénurie sous 75 % de loyauté. Ils coûtent douze pièces d’or et rendent vingt points de loyauté. Un ravitaillement manuel en cours est prioritaire. Les renforts réduisent de dix-huit la force adverse pour le combat en cours. Le bouclier protège pendant une minute et demande deux minutes de recharge à l’échelle du royaume.
 
-La capitale conserve la simulation individuelle. Les autres îles utilisent une simulation collective dans `src/realm.ts`. Les cinq divinités sont locales et autonomes. `src/seascape.ts` partage le moteur de rendu du village et `src/atlas.ts` gère les commandes de la carte. Les défis suspendent aussi le temps de l’archipel.
+### Vivre dans les colonies
+
+Les cinq fondateurs quittent la capitale avec leur nom, leurs besoins et leur éventuelle récolte. Dans une vue rapprochée, touchez un habitant ou ouvrez **Voir les habitants** pour consulter son activité. Chaque île habitée conserve sa population, ses chantiers et ses réserves. Les anciennes sauvegardes reconstituent les résidents à partir de la population enregistrée. Les identités des anciens colons ne figuraient pas dans ces sauvegardes.
+
+Une maison achevée accueille huit personnes. Les chantiers coûtent six bois et deux pierres locaux. Les naissances nécessitent de la place, des vivres et une loyauté suffisante. La faim prolongée peut provoquer un départ. La fête consomme douze vivres locaux, restaure quinze points de loyauté et accélère le travail. Sur une route active, l’atelier transforme huit bois et quatre pierres de la colonie en cinq pièces d’or supplémentaires par livraison. Fermez-le si les chantiers manquent de matériaux.
+
+### Choisir son intervention
+
+Le débarquement interrompt le travail des insulaires et rapproche la caméra en vue détaillée. Une intervention spéciale est possible par affrontement impliquant votre royaume. **Grâce** coûte vingt points d’énergie, donne sept points de force et apporte vingt points de loyauté supplémentaires à la colonie en cas de victoire. **Élan final** coûte quarante points d’énergie et donne dix-huit points de force pendant les cinq dernières secondes. Les autres pouvoirs gardent leurs propres coûts et délais.
+
+### Technique
+
+Les îles secondaires partagent la logique individuelle de la capitale et alternent leurs mises à jour à cinq pas par seconde dans `src/settlement.ts`. Les cinq divinités sont locales et autonomes. `src/seascape.ts` partage le moteur de rendu du village et `src/atlas.ts` gère les commandes de la carte. Les défis suspendent aussi le temps de l’archipel.
 
 ## Prières et conséquences
 
@@ -73,6 +85,8 @@ npm run preview
 ```
 
 Le comparatif de simulation suit douze graines pendant douze minutes, sans intervention, avec assistance ou avec des attaques répétées sur la première maison. Il tente un pouvoir toutes les vingt secondes dans les deux derniers cas, selon la ferveur et l’énergie disponibles.
+
+Activez le **Compteur de fluidité** dans les réglages pour afficher les images par seconde et la résolution de rendu sur votre appareil. Pour reproduire la mesure logicielle, lancez `npm run preview`, puis `node tests/render-balance.mjs` dans un autre terminal. Le test relève la durée moyenne des images, le nombre de triangles et les appels de rendu sur une carte découverte puis en vue rapprochée.
 
 Le serveur de test Playwright démarre automatiquement sur le port 4173. Arrêtez la prévisualisation manuelle avant les tests. Pour utiliser un navigateur déjà présent, définissez CHROMIUM_PATH avec son chemin. Les scénarios enregistrent les images dans captures/. Pour vérifier une publication, définir PUBLIC_URL sur son URL complète avec barre finale et lancer npm run e2e. Playwright utilise des contextes isolés.
 

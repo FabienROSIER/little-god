@@ -4,6 +4,44 @@ const key = "little-god-v1";
 export function load(): State | null {
   try {
     const s = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (!validState(s)) return null;
+    if (s.realm && !validRealm(s.realm)) delete s.realm;
+    if (s.realm) {
+      for (const l of s.realm.lands) {
+        if (
+          l.town &&
+          (!validState(l.town) ||
+            l.town.realm ||
+            l.town.people.length !== l.pop)
+        )
+          delete l.town;
+      }
+      for (const f of s.realm.ships)
+        if (
+          f.founders &&
+          (!Array.isArray(f.founders) ||
+            f.founders.length !== 5 ||
+            !validState({ ...s, people: f.founders }))
+        )
+          delete f.founders;
+    }
+    if (!Number.isSafeInteger(s.legacy)) delete s.legacy;
+    return s;
+  } catch {
+    return null;
+  }
+}
+export function save(s: State) {
+  try {
+    localStorage.setItem(key, JSON.stringify(s));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validState(s: State): boolean {
+  try {
     if (
       s?.version !== 1 ||
       !Array.isArray(s.log) ||
@@ -11,7 +49,7 @@ export function load(): State | null {
       !Array.isArray(s.sites) ||
       !s.sites.length
     )
-      return null;
+      return false;
     if (
       ![
         "seed",
@@ -29,12 +67,12 @@ export function load(): State | null {
         "casts",
         "tutorial",
         "dry",
-      ].every((key) => Number.isFinite(s[key]))
+      ].every((key) => Number.isFinite(s[key as keyof State]))
     )
-      return null;
+      return false;
     if (
       !s.people.every(
-        (p: Record<string, unknown>) =>
+        (p) =>
           typeof p.name === "string" &&
           [
             "x",
@@ -46,30 +84,28 @@ export function load(): State | null {
             "wait",
             "bless",
             "fear",
-          ].every((k) => Number.isFinite(p[k])),
+          ].every((k) => Number.isFinite(p[k as keyof typeof p])),
       )
     )
-      return null;
+      return false;
     if (
       !s.sites.every(
-        (b: Record<string, unknown>) =>
-          typeof b.kind === "string" &&
+        (b) =>
+          [
+            "Maison",
+            "Champ",
+            "Sanctuaire",
+            "Roche",
+            "Verger",
+            "Arbre",
+          ].includes(b.kind) &&
           ["x", "z", "stock", "built", "tier", "fire"].every((k) =>
-            Number.isFinite(b[k]),
+            Number.isFinite(b[k as keyof typeof b]),
           ),
       )
     )
-      return null;
-    if (s.realm && !validRealm(s.realm)) delete s.realm;
-    if (!Number.isSafeInteger(s.legacy)) delete s.legacy;
-    return s;
-  } catch {
-    return null;
-  }
-}
-export function save(s: State) {
-  try {
-    localStorage.setItem(key, JSON.stringify(s));
+      return false;
+
     return true;
   } catch {
     return false;
