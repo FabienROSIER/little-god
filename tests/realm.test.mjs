@@ -68,6 +68,9 @@ test("Une vraie invasion rivale est évitable avec le bouclier", () => {
   assert.equal(warning(r)?.to, 1);
   const guarded = structuredClone(s);
   order(guarded, 1, "shield");
+  const food = guarded.food;
+  order(guarded, 1, "defend");
+  assert.equal(guarded.food, food);
   run(guarded, 400);
   run(s, 400);
   assert.equal(guarded.realm.lands[1].owner, 0);
@@ -100,4 +103,49 @@ test("Une coalition peut gagner sans offensive et déclencher le commerce", () =
   order(s, 0, "creation");
   assert.equal(r.lands.length, 10);
   assert.ok(validRealm(r));
+});
+test("Rappeler la flotte rembourse une partie des vivres et ne change pas la souveraineté", () => {
+  const [s, r] = voyage(),
+    food = s.food;
+  order(s, 3, "attack");
+  order(s, 3, "recall");
+  assert.equal(r.ships.length, 0);
+  order(s, 3, "recall");
+  run(s, 300);
+  assert.equal(r.lands[3].owner, 1);
+  assert.equal(s.food, food - 13);
+  assert.equal(r.ships.filter((f) => f.god === 0).length, 0);
+});
+test("La conquête renforce les rivaux et une alliance réduit la pression", () => {
+  const [s, r] = voyage(),
+    k = r.lands[5];
+  const fort = k.fort;
+  order(s, 3, "attack");
+  run(s, 300);
+  assert.equal(k.fort, fort + 1);
+  assert.equal(r.pressure, 1);
+  order(s, 5, "aid");
+  order(s, 5, "aid");
+  order(s, 5, "pact");
+  assert.equal(r.pressure, 0);
+});
+test("Le bouclier a une recharge commune et les routes fortifiées secourent les colonies", () => {
+  const [s, r] = voyage();
+  order(s, 1, "settle");
+  run(s, 120);
+  order(s, 1, "shield");
+  run(s, 110);
+  order(s, 0, "shield");
+  assert.equal(r.lands[0].shield, 0);
+  order(s, 1, "route");
+  order(s, 1, "build");
+  order(s, 1, "build");
+  const l = r.lands[1],
+    gold = r.gold;
+  l.crisis = 1;
+  l.loyalty = 60;
+  run(s, 170);
+  assert.equal(l.crisis, 0);
+  assert.equal(r.gold, gold + 2 - 12);
+  assert.ok(l.loyalty >= 80);
 });

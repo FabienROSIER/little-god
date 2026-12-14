@@ -12,7 +12,7 @@ const shapes = {
   tile: new T.BoxGeometry(),
 };
 type Shape = keyof typeof shapes;
-export function batch(scene: T.Scene, limit: number) {
+export function batch(scene: T.Object3D, limit: number) {
   const batches = new Map<Shape, T.InstancedMesh>(),
     o = new T.Object3D(),
     color = new T.Color();
@@ -67,7 +67,7 @@ export function batch(scene: T.Scene, limit: number) {
     },
   };
 }
-export function decorate(scene: T.Scene, s: State) {
+export function decorate(scene: T.Object3D, s: State) {
   const { put, flush } = batch(scene, 2600),
     r = { rng: s.seed },
     rnd = () => random(r);
@@ -135,7 +135,7 @@ export function decorate(scene: T.Scene, s: State) {
 }
 const brown = 0x61352c,
   cream = 0xffe4ad;
-export function models(scene: T.Scene) {
+export function models(scene: T.Object3D) {
   const b = batch(scene, 1450),
     add = b.put;
   const poses = new WeakMap<
@@ -144,7 +144,14 @@ export function models(scene: T.Scene) {
   >();
   let windmill = 0,
     last = 0;
-  return (s: State, t: number, night: boolean, dt: number, snow = false) => {
+  return (
+    s: State,
+    t: number,
+    night: boolean,
+    dt: number,
+    snow = false,
+    miniature = false,
+  ) => {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
     b.reset();
@@ -425,7 +432,7 @@ export function models(scene: T.Scene) {
             0.44,
           );
     });
-    if (night)
+    if (night && !miniature)
       for (let i = 0; i < 60; i++) {
         const x = 7 * Math.cos(i * 13.4) + 0.44 * Math.sin(t + i),
           z = 5 * Math.sin(i * 17) + 0.36 * Math.cos(i + t);
@@ -455,6 +462,10 @@ export function models(scene: T.Scene) {
       add("box", cream, 1.25, y + 1.12, coast + 1, 1.18, 1.22, 0.095, 0.34);
       add("box", 0xdf623b, 1.25, y + 1.18, coast + 1, 1.22, 0.31, 0.14, 0.34);
       add("box", 0xffbc39, 1.52, y + 1.94, coast + 1, 0.55, 0.28, 0.05);
+    }
+    if (miniature) {
+      b.flush();
+      return;
     }
     s.people.forEach((p, i) => {
       let pose = poses.get(p);

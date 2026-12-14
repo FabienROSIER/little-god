@@ -1,9 +1,16 @@
 import * as T from "three";
 import { height, random } from "./world";
-export function island(scene: T.Scene, seed: number) {
+export function island(
+  scene: T.Object3D,
+  seed: number,
+  resolution = 112,
+  biome = 0,
+) {
   const rng = { rng: seed },
     rnd = () => random(rng);
-  const land = new T.PlaneGeometry(24, 24, 112, 112).rotateX(-Math.PI / 2);
+  const land = new T.PlaneGeometry(24, 24, resolution, resolution).rotateX(
+    -Math.PI / 2,
+  );
   const pos = land.attributes.position,
     snowColors: number[] = [],
     colors = [];
@@ -39,6 +46,14 @@ export function island(scene: T.Scene, seed: number) {
       if (z > -1 && z < 6.85)
         c.lerp(new T.Color(0xedbc73), 0.88 * Math.max(0, 1 - path / 0.78));
     }
+    if (h > 0.5 && biome) {
+      const grass = [
+        0, 0x36945b, 0xb7d744, 0x869660, 0x4fc7a3, 0x8c5550, 0xf2bc64, 0xd3efff,
+        0xcd86b2, 0xa092f5,
+      ];
+      if (h < 2.1) c.lerp(new T.Color(grass[biome]), biome === 6 ? 0.95 : 0.53);
+      else if (biome === 5) c.setHex(h > 4.25 ? 0xff6627 : 0x5e4d59);
+    }
     c.multiplyScalar(
       0.94 + 0.08 * rnd() + 0.08 * Math.sin(2 * x + z) * Math.cos(1.7 * z),
     );
@@ -55,7 +70,12 @@ export function island(scene: T.Scene, seed: number) {
   );
   ground.receiveShadow = ground.castShadow = true;
   scene.add(ground);
-  const sea = new T.PlaneGeometry(40, 40, 120, 120).rotateX(-Math.PI / 2);
+  const sea = new T.PlaneGeometry(
+    40,
+    40,
+    resolution + 8,
+    resolution + 8,
+  ).rotateX(-Math.PI / 2);
   const uv = sea.attributes.position,
     depth = [];
   const stretch = (v: number) =>
@@ -68,11 +88,15 @@ export function island(scene: T.Scene, seed: number) {
   }
   sea.setAttribute("shore", new T.Float32BufferAttribute(depth, 1));
   const water = new T.ShaderMaterial({
-    uniforms: { time: { value: 0 }, light: { value: 1 } },
+    uniforms: {
+      coastFade: { value: 0 },
+      time: { value: 0 },
+      light: { value: 1 },
+    },
     vertexShader: `
-attribute float shore; varying float h; varying vec2 p;uniform float time;
-void main(){p=position.xz;h=shore;vec3 v=position;v.y=.035*sin(p.x*3.+time*2.)+.03*sin(p.y*4.+time);gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);}`,
-    fragmentShader: `varying float h;varying vec2 p;uniform float time,light;
+attribute float shore; varying float h; varying vec2 p;uniform float time,coastFade;
+void main(){p=position.xz;h=shore;vec3 v=position;if(coastFade>0.)v.xz=clamp(v.xz,vec2(-14.),vec2(14.));p=v.xz;v.y=.035*sin(p.x*3.+time*2.)+.03*sin(p.y*4.+time);gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);}`,
+    fragmentShader: `varying float h;varying vec2 p;uniform float time,light,coastFade;
 float hash(vec2 p){return fract(sin(dot(mod(p,100.),vec2(12.9898,78.233)))*43758.5453);}
 void main(){
 float w=sin(p.x*2.+time)+sin(p.y*6.-time*2.+sin(p.x*3.))+sin(p.y*3.+time);
@@ -90,14 +114,15 @@ float glint=(1.-smoothstep(.05,.4,length(fract(g)-.5)))*smoothstep(.88,1.,sin(k*
 c+=glint*.39;
 float ripple=sin(p.y*8.+sin(p.x*2.+time)+time*1.3)+sin(p.x*4.+p.y*11.-time);
 c+=vec3(.32,.33,.20)*smoothstep(1.75,2.,ripple)*smoothstep(-2.,-.3,d);
-gl_FragColor=vec4(c*mix(vec3(.16,.27,.5),vec3(1.),light),1.);}`,
+gl_FragColor=vec4(c*mix(vec3(.16,.27,.5),vec3(1.),light),1.-coastFade*smoothstep(11.,14.,length(p)));}`,
   });
-  scene.add(new T.Mesh(sea, water));
+  const surface = new T.Mesh(sea, water);
+  scene.add(surface);
   const winter = new T.Float32BufferAttribute(snowColors, 3),
     summer = land.attributes.color;
   function snowCover(on: boolean) {
     const palette = on ? winter : summer;
     if (land.attributes.color !== palette) land.setAttribute("color", palette);
   }
-  return { ground, water, snowCover };
+  return { ground, water, surface, snowCover };
 }

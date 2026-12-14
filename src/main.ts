@@ -216,7 +216,11 @@ ${s.level < 5 ? "Objectif · " + (2 + s.level) + " maisons pour atteindre " + le
   );
 el("#pause").onclick = () => {
   pause = !pause;
-  el("#pause").textContent = pause ? "▶" : "Ⅱ";
+  for (const id of ["#pause", "#seaPause"]) {
+    const button = el(id);
+    button.classList.toggle("resumeTime", pause);
+    button.setAttribute("aria-label", pause ? "Reprendre" : "Pause");
+  }
   hud();
 };
 el("#speed").onclick = () => {
@@ -314,16 +318,29 @@ const symbols = [
   "M1 13L7 4L17 3L23 14L16 21L6 20ZM1 13L11 10L17 3M11 10L16 21M11 10L23 14",
   paths[3],
 ];
-el("#stats").innerHTML = symbols
-  .map(
-    (d, i) =>
-      '<i title="' +
-      ["Habitants", "Vivres", "Bois", "Pierres", "Ferveur"][i] +
-      '"><svg viewBox="0 0 24 24"><path d="' +
-      d +
-      '"/></svg><b></b></i>',
-  )
-  .join("");
+function resources(symbols: string[], labels: string[]) {
+  return symbols
+    .map(
+      (d, i) =>
+        '<i title="' +
+        labels[i] +
+        '"><svg viewBox="0 0 24 24"><path d="' +
+        d +
+        '"/></svg><b></b></i>',
+    )
+    .join("");
+}
+const labels = ["Habitants", "Vivres", "Bois", "Pierres", "Ferveur"];
+el("#stats").innerHTML = resources(symbols, labels);
+el("#balance").innerHTML = resources(
+  [
+    ...symbols.slice(0, 4),
+    "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0 M12 6l4 6-4 6-4-6Z",
+    "M14 1L4 14H11L9 23L20 9H13Z",
+    symbols[4],
+  ],
+  [...labels.slice(0, 4), "Or", "Énergie", "Ferveur"],
+);
 function hud() {
   atlas.update();
   const close = game.wide();
