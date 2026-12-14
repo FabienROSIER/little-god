@@ -5,6 +5,7 @@ export function island(scene: T.Scene, seed: number) {
     rnd = () => random(rng);
   const land = new T.PlaneGeometry(24, 24, 112, 112).rotateX(-Math.PI / 2);
   const pos = land.attributes.position,
+    snowColors: number[] = [],
     colors = [];
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + 0.15 * rnd(),
@@ -42,6 +43,10 @@ export function island(scene: T.Scene, seed: number) {
       0.94 + 0.08 * rnd() + 0.08 * Math.sin(2 * x + z) * Math.cos(1.7 * z),
     );
     colors.push(c.r, c.g, c.b);
+    const frost = c
+      .clone()
+      .lerp(new T.Color(h > 2.2 ? 0xa9bed0 : 0xe9f9ff), h < 0.25 ? 0.3 : 0.85);
+    snowColors.push(frost.r, frost.g, frost.b);
   }
   land.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   const ground = new T.Mesh(
@@ -88,5 +93,11 @@ c+=vec3(.32,.33,.20)*smoothstep(1.75,2.,ripple)*smoothstep(-2.,-.3,d);
 gl_FragColor=vec4(c*mix(vec3(.16,.27,.5),vec3(1.),light),1.);}`,
   });
   scene.add(new T.Mesh(sea, water));
-  return { ground, water };
+  const winter = new T.Float32BufferAttribute(snowColors, 3),
+    summer = land.attributes.color;
+  function snowCover(on: boolean) {
+    const palette = on ? winter : summer;
+    if (land.attributes.color !== palette) land.setAttribute("color", palette);
+  }
+  return { ground, water, snowCover };
 }

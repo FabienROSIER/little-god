@@ -59,6 +59,7 @@ export type State = {
   serial: number;
   tutorial: number;
   casts: number;
+  crowned?: boolean;
   favors?: number;
   answeredAt?: number;
   recovery?: number;

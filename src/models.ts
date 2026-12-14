@@ -144,7 +144,7 @@ export function models(scene: T.Scene) {
   >();
   let windmill = 0,
     last = 0;
-  return (s: State, t: number, night: boolean, dt: number) => {
+  return (s: State, t: number, night: boolean, dt: number, snow = false) => {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
     b.reset();
@@ -181,7 +181,9 @@ export function models(scene: T.Scene) {
           for (let j = 0; j < 3; j++)
             add(
               "fir",
-              [0x126154, 0x218160, 0x52a950][j],
+              snow
+                ? [0x28645d, 0x67969c, 0xf5ffff][j]
+                : [0x126154, 0x218160, 0x52a950][j],
               x + sway,
               y + (0.82 + 0.41 * j) * a,
               z,
@@ -200,7 +202,7 @@ export function models(scene: T.Scene) {
           for (let j = 0; j < 3; j++)
             add(
               "stone",
-              shade[j],
+              snow && j === 2 ? 0xe9fcff : shade[j],
               x + (j === 2 ? 0 : j ? 0.29 : -0.24) * a + sway,
               y + (1 + j * 0.21) * a,
               z + Math.sin(j * 4) * 0.21,
@@ -317,9 +319,31 @@ export function models(scene: T.Scene) {
         part("box", 0xe6b579, 0, 0.13, 0.79, 0.62, 0.23, 0.27);
         part("box", brown, 0, 1.09, 0, 1.94, 0.18, 1.68);
         part("roof", roof, 0, 1.46, 0, 2.06, 0.72, 1.82);
-        part("roof", shrine ? 0x21a598 : 0xf58d37, 0, 1.88, 0, 1.14, 0.28, 1);
+        part(
+          "roof",
+          snow ? 0xf9ffff : shrine ? 0x21a598 : 0xf58d37,
+          0,
+          1.88,
+          0,
+          1.14,
+          0.28,
+          1,
+        );
         part("box", 0xffbf55, 0, 2.03, 0, 0.64, 0.09, 0.53);
         if (shrine) {
+          if (s.crowned) {
+            const base = y + 3.68 * a + 0.12 * Math.sin(t * 2);
+            for (let j = 0; j < 12; j++) {
+              const angle = t * 0.6 + (j * Math.PI) / 6,
+                u = x + 0.64 * Math.cos(angle),
+                v = z + 0.64 * Math.sin(angle);
+              add("tile", 0xffd961, u, base, v, 0.15, 0.23, 0.39, -angle);
+              if (j % 2 === 0) {
+                add("fir", 0xffb226, u, base + 0.29, v, 0.42, 0.71, 0.42);
+                add("light", 0xffffcf, u, base + 0.64, v, 0.14);
+              }
+            }
+          }
           part("box", 0x16465b, 0, 2.1, 0, 0.81, 0.56, 0.78);
           part("roof", 0x24918e, 0, 2.54, 0, 1.45, 0.49, 1.32);
           part("box", 0xf4bf56, 0, 2.79, 0, 0.75, 0.11, 0.68);

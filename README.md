@@ -20,6 +20,22 @@ Le bouton ⊕ rapproche la caméra, puis ⌖ la ramène à la vue d’ensemble. 
 
 Une sécheresse épuise les réserves et interrompt les naissances. La pluie arrête la sécheresse sur toute l’île et éteint les foyers proches du point visé. Les feux laissés sans intervention peuvent détruire des vivres et laisser des ruines. Une météorite sur un bâtiment interrompt la croissance et retarde sa reconstruction. Le vent accélère les porteurs pendant 23 secondes et peut déplacer les flammes.
 
+## Défis dès la première partie
+
+Ouvrez **☾ Défis** sur l’île. Les épreuves suspendent le temps du village et utilisent une copie de la partie. Les dégâts et les dépenses de l’épreuve restent dans cette copie. Retourner aux défis ou recharger la page abandonne l’essai en cours. Les records, trophées et récompenses sont enregistrés séparément sur ce navigateur.
+
+### La Nuit des failles
+
+Choisissez le défi quotidien (renouvelé à minuit UTC), une nuit aléatoire ou Tempête. Sélectionnez le pouvoir dont le symbole correspond à celui d’une faille, puis touchez la faille avant que son cercle se vide. Enchaînez les contres pour augmenter le score. Les étoiles rapportent 25 points d’énergie et 50 points de score. La météorite ferme les failles ordinaires simultanément, mais interrompt la série. Elle ne retire qu’un sceau au gardien.
+
+Après les deux premières vagues, choisissez une relique parmi trois. Le gardien final change de position à chaque contre. Il faut briser ses cinq sceaux avant la fin du compte à rebours. Tempête réduit les délais, ne donne que deux cœurs au départ et ajoute deux sceaux. Les trois trophées débloquent une couronne dorée sur le sanctuaire.
+
+### Le Grand Hiver
+
+Tenez 90 secondes, avec un froid qui s’intensifie toutes les 30 secondes. Le bois initial dépend de votre réserve. Touchez un arbre marqué pour le couper, au prix de 5 points de chaleur. Attiser le foyer coûte 12 bois et rétablit jusqu’à 34 points. Anticipez un incendie avec un pare-feu à 9 bois ou éteignez-le en touchant le foyer d’incendie pour 14 points de chaleur. Trois incendies non maîtrisés ou un foyer à zéro mettent fin à la tentative.
+
+Chaque victoire donne une **Aube**, dans la limite de trois. Utilisez-la depuis les défis pour éteindre les feux du village, lever la sécheresse, recharger l’énergie, ravitailler le grenier et bénir les habitants. Les maisons endommagées doivent encore être reconstruites.
+
 ## Développement
 
 Node.js 22 récent (22.18 ou supérieur) ou 24, npm et navigateur WebGL 2.

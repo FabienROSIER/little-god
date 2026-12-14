@@ -134,3 +134,39 @@ for (const [name, width, height] of [
     await page.close();
   });
 }
+
+test("Défi tactile, pause et retour sans modifier le village", async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(String(err)));
+  await page.goto(baseURL);
+  await page.tap("#new");
+  await page.tap("#pause");
+  const snapshot = () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      return localStorage.getItem("little-god-v1");
+    });
+  const before = await snapshot();
+  await page.tap("#trials");
+  await page.getByText(/^Défi du jour/).tap();
+  const target = page.locator(".rift").first();
+  const power = (await target.getAttribute("aria-label")).split(" · ")[1];
+  await page.locator('#spells [aria-label="' + power + '"]').tap();
+  await target.tap();
+  await expect(page.locator("#score")).not.toHaveText("0 pts");
+  await page.tap("#halt");
+  await expect(page.locator("#card")).toContainText("Temps suspendu");
+  await page.getByText("Quitter ce défi").tap();
+  await page.getByText("Retour à l’île").tap();
+  await expect(page.locator("nav")).toBeVisible();
+  expect(await snapshot()).toBe(before);
+  expect(errors).toEqual([]);
+  await page.close();
+});

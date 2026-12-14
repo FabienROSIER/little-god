@@ -1,3 +1,5 @@
+import { apparitions } from "./guardian";
+import type { Trial } from "./trial";
 import * as T from "three";
 import { island } from "./island";
 import { decorate, models } from "./models";
@@ -38,7 +40,7 @@ export function view(
   const hearth = new T.PointLight(0xff8e32, 0, 6);
   hearth.position.set(0.1, 2.4, 1.3);
   scene.add(hemi, sun, hearth);
-  const { ground, water } = island(scene, s.seed);
+  const { ground, water, snowCover } = island(scene, s.seed);
   decorate(scene, s);
   const update = models(scene),
     fx = effects(scene, s.seed);
@@ -166,7 +168,7 @@ export function view(
     tap(hit.point, pick);
   };
   window.addEventListener("keydown", (e) => {
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog[open],#arena:not([hidden])")) return;
     if (e.key === "ArrowLeft") angle += 0.14;
     if (e.key === "ArrowRight") angle -= 0.14;
     if (["ArrowUp", "ArrowDown", "-", "+"].includes(e.key)) {
@@ -205,7 +207,24 @@ export function view(
     }),
   );
   scene.add(halo);
-  function render(dt: number, title: boolean, paused: boolean, ui: boolean) {
+  const drawThreats = apparitions(scene, s.seed);
+  const projected = new T.Vector3();
+  function project(p: Point) {
+    projected.set(p.x, height(s.seed, p.x, p.z) + 0.68, p.z).project(camera);
+    return [
+      ((1 + projected.x) * innerWidth) / 2,
+      ((1 - projected.y) * innerHeight) / 2,
+    ];
+  }
+  function render(
+    dt: number,
+    title: boolean,
+    paused: boolean,
+    ui: boolean,
+    run?: Trial,
+    world = s,
+    snow = false,
+  ) {
     halo.visible = ui && !!selected;
     if (selected && ui) {
       const { x, z } = selected;
@@ -234,18 +253,27 @@ export function view(
       resize();
     }
     const wide = aspect > 1.13;
-    const size = title
-      ? wide
-        ? Math.max(21, 35 / aspect)
-        : Math.max(28, 23 / aspect)
-      : span;
-    const a = title ? 0.18 + 0.12 * Math.sin(clock * 0.16) : angle,
-      b = title ? 0.76 : tilt;
+    const fixed = run || snow;
+    const size = fixed
+      ? Math.max(18, 21 / aspect)
+      : title
+        ? wide
+          ? Math.max(21, 35 / aspect)
+          : Math.max(28, 23 / aspect)
+        : span;
+    const a = fixed ? 0 : title ? 0.18 + 0.12 * Math.sin(clock * 0.16) : angle,
+      b = fixed ? 0.98 : title ? 0.76 : tilt;
     const offset = title && wide ? -size * aspect * 0.177 : 0;
-    const x = title ? offset * Math.cos(a) : cx + Math.sin(a) * size * 0.064,
-      z = title
-        ? -offset * Math.sin(a) + (wide ? 0 : 4)
-        : cz + Math.cos(a) * size * 0.064;
+    const x = fixed
+        ? 0
+        : title
+          ? offset * Math.cos(a)
+          : cx + Math.sin(a) * size * 0.064,
+      z = fixed
+        ? 1.75
+        : title
+          ? -offset * Math.sin(a) + (wide ? 0 : 4)
+          : cz + Math.cos(a) * size * 0.064;
     camera.position.set(
       x + Math.sin(a) * Math.cos(b) * 46,
       46 * Math.sin(b),
@@ -257,9 +285,17 @@ export function view(
     camera.top = size / 2;
     camera.bottom = -size / 2;
     camera.updateProjectionMatrix();
-    const day = title
-      ? 1
-      : clamp(0.65 + 0.85 * Math.cos((s.t / 3600 - 0.12) * Math.PI * 2), 0, 1);
+    const day = snow
+      ? 0.48
+      : run
+        ? 0.38
+        : title
+          ? 1
+          : clamp(
+              0.65 + 0.85 * Math.cos((s.t / 3600 - 0.12) * Math.PI * 2),
+              0,
+              1,
+            );
     sun.intensity = 0.47 + day * 1.72;
     hemi.intensity = 0.98 + day * 0.65;
     hemi.color.setRGB(0.32 + 0.68 * day, 0.46 + 0.5 * day, 1);
@@ -276,8 +312,15 @@ export function view(
     hearth.intensity = (1 - day) * (14 + Math.sin(clock * 4));
     water.uniforms.time.value = clock;
     water.uniforms.light.value = day;
-    ground.material.color.setHex(s.dry ? 0xffbc69 : 0xffffff);
-    update(s, clock, day < 0.49, dt);
+    ground.material.color.setHex(snow ? 0x9ddfff : s.dry ? 0xffbc69 : 0xffffff);
+    if (snow) {
+      hemi.color.setHex(0xbde9ff);
+      hemi.intensity = 2.2;
+      hearth.intensity = 22;
+    }
+    snowCover(snow);
+    update(world, clock, day < 0.49, paused ? 0 : dt, snow);
+    drawThreats(run, clock, snow);
     fx.draw(paused ? 0 : dt);
     shadowTimer -= dt;
     if (shadowTimer <= 0) {
@@ -288,6 +331,7 @@ export function view(
   }
   return {
     render,
+    project,
     fx,
     home,
     quality,

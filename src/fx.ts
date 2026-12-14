@@ -214,5 +214,16 @@ export function effects(scene: T.Scene, seed: number) {
     }
     particles.flush();
   }
-  return { draw, burst, ready };
+  function clear() {
+    for (const { ring } of events) {
+      scene.remove(ring);
+      (ring.material as T.Material).dispose();
+    }
+    events.length = 0;
+    scars.length = 0;
+    for (const { body } of bodies) world?.removeRigidBody(body);
+    bodies = [];
+    flash.intensity = 0;
+  }
+  return { draw, burst, ready, clear };
 }
