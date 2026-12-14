@@ -3,6 +3,9 @@ import {
   biomes,
   cargo,
   defense,
+  risk,
+  resistance,
+  might,
   flags,
   gods,
   hostile,
@@ -62,6 +65,7 @@ export function navigation(
     tags: HTMLButtonElement[] = [];
   const active = () => !atlas.hidden;
   function select(id: number) {
+    alertTime = 0;
     selected = id;
     tab = "land";
     zoom = false;
@@ -79,7 +83,7 @@ export function navigation(
     }
     const r = realm(s);
     r.lands[0].pop = s.people.length;
-    map ??= chart(game.renderer, s.seed);
+    map ??= chart(game.renderer, s, game.shadows);
     $("main").hidden = true;
     atlas.hidden = false;
     select(id);
@@ -87,6 +91,18 @@ export function navigation(
     tone(485);
   }
   $("archipel").onclick = () => open(s.realm ? (warning(s.realm)?.to ?? 0) : 0);
+  const waters = $("waters");
+  let drag = 0;
+  waters.onpointerdown = (e) => {
+    if (!zoom || !e.isPrimary) return;
+    drag = e.clientX;
+    waters.setPointerCapture(e.pointerId);
+  };
+  waters.onpointermove = (e) => {
+    if (!zoom || !waters.hasPointerCapture(e.pointerId)) return;
+    map?.rotate((drag - e.clientX) * 0.013);
+    drag = e.clientX;
+  };
   $("isle").onclick = () => {
     atlas.hidden = true;
     $("main").hidden = false;
@@ -118,6 +134,12 @@ export function navigation(
     const commit = () => {
       const msg = order(s, selected, key);
       $("notice").textContent = msg;
+      if (
+        ["attack", "settle", "defend", "recall", "shield", "route"].includes(
+          key,
+        )
+      )
+        panel.scrollTop = 0;
       alertTime = performance.now() + 2400;
       tone(470);
       save(s);
@@ -128,7 +150,12 @@ export function navigation(
         settle:
           "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
         attack:
-          "L’expédition engage tes réserves et réduit ta réputation. Les royaumes rivaux peuvent riposter.",
+          risk(s, r.lands[selected], r) +
+          " · Force " +
+          might(s) +
+          " contre " +
+          defense(r.lands[selected], r) +
+          ". À égalité, la défense gagne. Une conquête pousse les rivaux à se fortifier et accélère leurs ripostes. Tu peux rappeler la flotte avant son arrivée pour récupérer la moitié du bois et des vivres.",
         break:
           "La rupture annule les routes avec cet allié et efface ton influence chez lui.",
       };
@@ -138,6 +165,7 @@ export function navigation(
           "Confirmer",
           () => {
             ($("close") as HTMLButtonElement).click();
+            alertTime = 0;
             selected = id;
             commit();
           },
@@ -150,6 +178,7 @@ export function navigation(
     if (!b || b.disabled) return;
     const k = b.dataset.action!;
     if (k === "zoom") {
+      panel.scrollTop = 0;
       zoom = !zoom;
       last = "";
       update();
@@ -203,21 +232,20 @@ export function navigation(
       (s.level < 5 ? s.level : r.rank);
     $("seaSpeed").textContent = "×" + controls.speed();
     $("seaPause").textContent = controls.pause() ? "▶" : "Ⅱ";
-    $("balance").textContent =
-      "♟ " +
-      s.people.length +
-      "   ·   Vivres " +
-      s.food +
-      "   ·   Bois " +
-      s.wood +
-      "   ·   Pierre " +
-      s.stone +
-      "   ·   Or " +
-      r.gold +
-      "   ·   ϟ " +
-      Math.floor(s.energy) +
-      "   ·   ✦ " +
-      Math.floor(s.glory);
+    const values = [
+      s.people.length,
+      s.food,
+      s.wood,
+      s.stone,
+      r.gold,
+      Math.floor(s.energy),
+      Math.floor(s.glory),
+    ];
+    $("balance")
+      .querySelectorAll("b")
+      .forEach((el, i) => {
+        el.textContent = String(values[i]);
+      });
     $("dispatch").textContent = danger
       ? "⚠ " +
         gods[danger.god] +
@@ -227,11 +255,21 @@ export function navigation(
         seconds(danger.end - r.time)
       : r.history[0];
     $("dispatch").classList.toggle("danger", !!danger);
-    $("notice").hidden = performance.now() > alertTime;
+    $("notice").hidden = performance.now() > alertTime || !danger;
+    waters.classList.toggle("closeup", zoom);
+    if (!danger && performance.now() < alertTime)
+      $("dispatch").textContent = $("notice").textContent;
+
     for (const a of r.lands) {
       if (!tags[a.id]) {
         const tag = document.createElement("button");
-        tag.onclick = () => select(a.id);
+        tag.onclick = () => {
+          if (a.id === selected && a.known && tab === "land") {
+            zoom = true;
+            panel.scrollTop = 0;
+            update();
+          } else select(a.id);
+        };
         tag.className = "islet";
         tag.id = "land-" + a.id;
         $("pins").append(tag);
@@ -292,6 +330,10 @@ export function navigation(
         "/360 or livré<br>Divinité · rang 10 et " +
         r.rituals +
         "/10 miracles</p>";
+      html +=
+        "<p>Pression des rivaux · " +
+        (r.pressure ?? 0) +
+        "/3<br>Une alliance ou deux minutes de jeu réduisent la pression.</p>";
       if (r.victories.length)
         html += '<button data-action="ascend">Ascension</button>';
       html +=
@@ -322,6 +364,7 @@ export function navigation(
           ? "Inhabitée"
           : gods[l.owner] + (pact ? " · alliée" : " · " + temper[l.owner]);
       html = "<h2>" + (l.known ? l.name : "Terre inconnue") + "</h2>";
+      const battle = r.ships.find((f) => f.to === selected && hostile(f));
       if (l.known) {
         html +=
           '<p style="color:' +
@@ -331,7 +374,7 @@ export function navigation(
           " · " +
           biomes[l.kind] +
           "</p>";
-        if (l.id)
+        if (l.id && !battle)
           html +=
             "<p>" +
             (l.route ? "Livraison" : "Production") +
@@ -351,6 +394,27 @@ export function navigation(
               ? " · Bouclier " + seconds(l.shield - r.time)
               : "") +
             "</p>";
+        if (l.id && mine && !battle) {
+          html +=
+            '<p class="income">Entretien · ' +
+            (2 + Math.floor(l.pop / 10)) +
+            " vivres / 20 s" +
+            (l.fort >= 2 && l.route
+              ? "<br>Secours auto · 12 or si pénurie et loyauté < 75 %"
+              : "<br>Secours · route et 2 fortifications requises") +
+            "</p>";
+        }
+        if (!mine && l.owner >= 0 && !pact && !battle && s.level >= 5)
+          html +=
+            '<p class="voyage">' +
+            risk(s, l, r) +
+            " · Force " +
+            might(s) +
+            " contre " +
+            defense(l, r) +
+            "<br>Pression des rivaux · " +
+            (r.pressure ?? 0) +
+            "/3</p>";
         if (l.crisis)
           html += '<p class="danger">Pénurie · ravitaillement urgent</p>';
         if (!l.id)
@@ -379,21 +443,56 @@ export function navigation(
           gods[f.god] +
           " · " +
           seconds(f.end - r.time) +
-          (hostile(f)
-            ? "<br>Force " +
-              (f.strength + f.boost) +
-              " contre " +
-              defense(l, r) +
-              (f.arrival <= r.time ? " · Combat" : "")
+          (hostile(f) && l.known
+            ? f.arrival <= r.time
+              ? " · Combat"
+              : " · En mer"
             : "") +
           "</p>";
+        if (hostile(f) && l.known) {
+          const { force, guard, protectedUntilEnd, repelled } = resistance(
+            l,
+            r,
+            f,
+          );
+          const favorable = f.god === 0 ? !repelled : repelled;
+          html +=
+            '<p class="' +
+            (favorable ? "safe" : "danger") +
+            '">' +
+            (protectedUntilEnd
+              ? "Bouclier actif"
+              : repelled
+                ? "Défense favorite"
+                : "Avantage offensif") +
+            " · " +
+            force +
+            " contre " +
+            guard +
+            "</p>";
+        }
       }
-      if (l.known)
-        html +=
-          '<button data-action="zoom">' +
-          (zoom ? "Carte de l’archipel" : "Vue rapprochée") +
-          "</button>";
-      for (const a of orders(s, selected))
+      const zoomButton = l.known
+        ? '<button data-action="zoom">' +
+          (zoom ? "‹ Carte de l’archipel" : "Vue rapprochée") +
+          "</button>"
+        : "";
+      if (zoom || !battle) html += zoomButton;
+      const actions = orders(s, selected);
+      if (battle) {
+        const priority = [
+          "defend",
+          "shield",
+          "recall",
+          "avatar",
+          "twister",
+          "build",
+        ];
+        const score = (id: string) =>
+          priority.includes(id) ? priority.indexOf(id) : 10;
+        actions.sort((a, b) => score(a.id) - score(b.id));
+      }
+      for (const a of actions)
         html +=
           '<button data-action="' +
           a.id +
@@ -404,9 +503,15 @@ export function navigation(
           "<small>" +
           [a.cost, a.reason].filter(Boolean).join(" · ") +
           "</small></button>";
+      if (!zoom && battle) html += zoomButton;
     }
     if (html !== last) {
-      const top = panel.scrollTop;
+      const top =
+        panel.querySelector(".safe,.danger") &&
+        !html.includes('class="safe"') &&
+        !html.includes('class="danger"')
+          ? 0
+          : panel.scrollTop;
       const fresh = document.createElement("template");
       fresh.innerHTML = html;
       const nodes = Array.from(fresh.content.children);

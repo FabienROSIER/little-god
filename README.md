@@ -23,6 +23,14 @@ Les six maisons se répartissent en deux quartiers séparés par une prairie. Le
 - **Rangs 6 à 10** — Étendez votre influence par les colonies et les alliances. Les miracles maritimes dépensent de l’énergie et de la ferveur en préservant les 85 points nécessaires aux pouvoirs du village. Leur recharge commune dure dix secondes. Sur la capitale, utilisez les marées, la trêve ou la création d’une dixième île. Les autres miracles dépendent de la cible et de la présence d’une flotte.
 - **Royaume** affiche les cinq voies de victoire. Après une victoire, continuez librement ou confirmez une ascension. Cette dernière remplace la partie et accorde dix pièces d’or supplémentaires au prochain port par ascension cumulée.
 
+### Observer et défendre une île
+
+Touchez une île déjà sélectionnée ou **Vue rapprochée**, puis faites glisser le décor pour tourner autour du village. Le terrain, la mer, les personnages et le cycle lumineux utilisent les mêmes composants que la capitale. Les icônes de ressources sont communes aux deux vues. Le panneau défile verticalement.
+
+La prévision compare les forces actuelles. La population et les interventions peuvent encore modifier le résultat. Avant le débarquement, **Rappeler la flotte** récupère dix bois et treize vivres. L’or et l’influence engagés restent perdus. Une conquête ajoute une fortification aux rivaux sans pacte. Elle augmente aussi la pression, qui accélère et renforce les prochaines attaques. Une alliance ou deux minutes sans conquête la réduisent d’un cran.
+
+Chaque fortification d’une colonie ajoute dix points de défense. Une route commerciale et deux fortifications permettent des secours automatiques en cas de pénurie sous 75 % de loyauté. Ils coûtent douze pièces d’or et rendent vingt points de loyauté. Un ravitaillement manuel en cours est prioritaire. Les renforts réduisent de dix-huit la force adverse pour le combat en cours. Le bouclier protège pendant une minute et demande deux minutes de recharge à l’échelle du royaume.
+
 La capitale conserve la simulation individuelle. Les autres îles utilisent une simulation collective dans `src/realm.ts`. Les cinq divinités sont locales et autonomes. `src/seascape.ts` partage le moteur de rendu du village et `src/atlas.ts` gère les commandes de la carte. Les défis suspendent aussi le temps de l’archipel.
 
 ## Prières et conséquences
@@ -57,6 +65,7 @@ npm run dev
 npm run typecheck
 npm test
 node tests/balance.mjs
+node tests/realm-balance.mjs
 npm run build
 npx playwright install --with-deps chromium
 npm run e2e

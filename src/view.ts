@@ -1,3 +1,4 @@
+import { lightCycle, sunlight } from "./lighting";
 import { apparitions } from "./guardian";
 import type { Trial } from "./trial";
 import * as T from "three";
@@ -290,30 +291,8 @@ export function view(
     camera.top = size / 2;
     camera.bottom = -size / 2;
     camera.updateProjectionMatrix();
-    const day = snow
-      ? 0.48
-      : run
-        ? 0.38
-        : title
-          ? 1
-          : clamp(
-              0.65 + 0.85 * Math.cos((s.t / 3600 - 0.12) * Math.PI * 2),
-              0,
-              1,
-            );
-    sun.intensity = 0.47 + day * 1.72;
-    hemi.intensity = 0.98 + day * 0.65;
-    hemi.color.setRGB(0.32 + 0.68 * day, 0.46 + 0.5 * day, 1);
-    hemi.groundColor.setRGB(
-      0.15 + 0.81 * day,
-      0.17 + 0.29 * day,
-      0.53 - 0.29 * day,
-    );
-    sun.color.setRGB(
-      0.47 + 0.53 * day,
-      0.49 + 0.42 * day,
-      0.98 - 0.53 * Math.sin(day * 3.14) - 0.26 * day,
-    );
+    const day = snow ? 0.48 : run ? 0.38 : title ? 1 : sunlight(s.t);
+    lightCycle(sun, hemi, day);
     hearth.intensity = (1 - day) * (14 + Math.sin(clock * 4));
     water.uniforms.time.value = clock;
     water.uniforms.light.value = day;
@@ -337,6 +316,7 @@ export function view(
   return {
     render,
     renderer,
+    shadows: () => mode !== 1,
     project,
     fx,
     home,

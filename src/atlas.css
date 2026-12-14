@@ -246,3 +246,88 @@ main #archipel.danger {
     max-width: min(310px, calc(100vw - 299px));
   }
 }
+#info p.income {
+  color: #abd7ce;
+  font-size: 0.92em;
+}
+#info p.safe,
+#info p.danger {
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-weight: bold;
+}
+#info p.safe {
+  background: #175548;
+  color: #aff5ce;
+}
+#info button[data-action="defend"],
+#info button[data-action="recall"] {
+  background: linear-gradient(#92703e, #634324);
+}
+#atlas #notice {
+  top: var(--top);
+  left: 50%;
+  font-size: 12px;
+  translate: -50% 0;
+}
+#waters.closeup {
+  cursor: grab;
+}
+#waters.closeup:active {
+  cursor: grabbing;
+}
+#waters.closeup:after {
+  content: "↔  Glisser pour tourner";
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  translate: -50% 0;
+  color: #ceeaff;
+  font-size: 11px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #001c3d;
+}
+#balance {
+  width: max-content;
+  max-width: calc(100% - var(--side) - 30px);
+  margin: auto;
+  border-radius: 20px;
+  padding: 3px 8px;
+  background: #052639b8;
+}
+@media (max-aspect-ratio: 11/10) {
+  #balance {
+    max-width: calc(100% - 20px);
+  }
+  #atlas #notice {
+    top: calc(var(--top) + 63px);
+  }
+}
+#pins button.islet {
+  color: color-mix(in srgb, var(--flag) 78%, white);
+}
+#pins button.chosen {
+  color: #432c16;
+}
+#atlas #balance {
+  display: flex;
+  gap: clamp(5px, 1.3vw, 16px);
+  justify-content: center;
+  align-items: center;
+  font-size: clamp(11px, 1.6vw, 14px);
+  padding: 4px 10px;
+}
+#balance i {
+  font-style: normal;
+  gap: 2px;
+}
+#balance i:nth-child(6) svg {
+  fill: #8befef;
+  stroke: #8befef;
+}
+@media (max-width: 370px), (min-aspect-ratio: 11/10) and (max-width: 620px) {
+  #atlas #balance {
+    font-size: 10px;
+    gap: 4px;
+  }
+}

@@ -34,14 +34,14 @@ export const biomes = [
 ];
 export const cargo = [
   "",
-  "12 bois",
-  "16 vivres",
-  "10 pierres",
+  "12 bois et 3 or",
+  "16 vivres et 3 or",
+  "10 pierres et 4 or",
   "8 or",
   "6 pierres et 4 or",
   "10 or",
-  "6 bois et 6 pierres",
-  "25 ferveur",
+  "6 bois, 6 pierres et 5 or",
+  "25 ferveur et 3 or",
   "20 ferveur et 8 or",
 ];
 const names = [
@@ -102,6 +102,9 @@ export type Realm = {
   legacy: number;
   energy: number[];
   cooldown: number;
+  shieldReady?: number;
+  pressure?: number;
+  relaxAt?: number;
 };
 export function generate(seed: number, legacy = 0): Realm {
   const r: Realm = {
@@ -211,10 +214,31 @@ export function defense(l: Land, r: Realm) {
   return (
     8 +
     Math.floor(l.pop * 0.55) +
-    l.fort * 7 +
+    l.fort * (l.owner === 0 && l.id ? 10 : 7) +
     (l.owner === 4 ? 6 : 0) +
-    (l.owner === 0 ? 2 * r.pacts.length : 0)
+    (l.owner === 0
+      ? 2 * r.pacts.filter((g) => r.lands.some((a) => a.owner === g)).length
+      : 0)
   );
+}
+export function resistance(l: Land, r: Realm, f: Fleet) {
+  const force = Math.max(0, f.strength + f.boost);
+  const guard = defense(l, r);
+  const protectedUntilEnd = l.shield > Math.ceil(f.end / 10) * 10;
+  return {
+    force,
+    guard,
+    protectedUntilEnd,
+    repelled: protectedUntilEnd || force <= guard,
+  };
+}
+export function risk(s: State, l: Land, r: Realm) {
+  const diff = might(s) - defense(l, r);
+  return diff <= 0
+    ? "Échec probable"
+    : diff <= 5
+      ? "Issue serrée"
+      : "Avantage de " + diff;
 }
 export function might(s: State) {
   return (
@@ -328,7 +352,7 @@ function settle(s: State, r: Realm, f: Fleet) {
     (l.owner === 0 && r.pacts.includes(f.god))
   )
     return;
-  const repelled = l.shield > r.time || f.strength + f.boost <= defense(l, r);
+  const { repelled } = resistance(l, r, f);
   if (repelled) {
     if (l.known) news(r, name + " · Assaut de " + gods[f.god] + " repoussé.");
     return;
@@ -339,6 +363,14 @@ function settle(s: State, r: Realm, f: Fleet) {
     r.gold = Math.floor(r.gold * 0.75);
     news(r, "Capitale pillée ! Réserves et or perdus.");
     return;
+  }
+  if (f.god === 0) {
+    // Rivals react to rapid expansion. Time and diplomacy ease the pressure.
+    r.pressure = Math.min(3, (r.pressure ?? 0) + 1);
+    r.relaxAt = r.time + 1200;
+    for (const neighbor of r.lands)
+      if (neighbor.owner > 0 && neighbor !== l && !allied(r, neighbor))
+        neighbor.fort = Math.min(4, neighbor.fort + 1);
   }
   const lost = l.owner === 0;
   l.owner = f.god;
@@ -358,7 +390,7 @@ function settle(s: State, r: Realm, f: Fleet) {
     );
 }
 function rivalTurn(s: State, r: Realm) {
-  r.next = r.time + 430 + Math.floor(random(r) * 260);
+  r.next = r.time + 430 - 65 * (r.pressure ?? 0) + Math.floor(random(r) * 260);
   const rivals = r.lands.filter((l) => l.owner > 0 && r.energy[l.owner] >= 30);
   if (!rivals.length) return;
   const challenger =
@@ -409,7 +441,10 @@ function rivalTurn(s: State, r: Realm) {
     origin.id,
     target.id,
     "raid",
-    25 + Math.floor(random(r) * 14) + (god === 3 ? 18 : 0),
+    25 +
+      Math.floor(random(r) * 14) +
+      (god === 3 ? 18 : 0) +
+      3 * (r.pressure ?? 0),
   );
   if (target.owner === 0) {
     origin.known = true;
@@ -426,6 +461,10 @@ export function advance(s: State) {
     progress(s, r);
     if (r.time >= r.next) rivalTurn(s, r);
   }
+  if (r.pressure && r.time >= (r.relaxAt ?? 0)) {
+    r.pressure--;
+    r.relaxAt = r.time + 1200;
+  }
   if (r.time % 200 !== 0) return;
   r.gold += 2;
   for (let g = 1; g < gods.length; g++)
@@ -437,6 +476,20 @@ export function advance(s: State) {
     if (l.route && (l.owner === 0 || allied(r, l))) sail(r, l.id, 0, "trade");
     if (l.owner !== 0) continue;
     const upkeep = 2 + Math.floor(l.pop / 10);
+    // A staffed trading post can buy emergency supplies once loyalty drops.
+    if (
+      l.route &&
+      l.fort >= 2 &&
+      l.crisis &&
+      l.loyalty < 75 &&
+      r.gold >= 12 &&
+      !r.ships.some((f) => f.to === l.id && f.mission === "resupply")
+    ) {
+      r.gold -= 12;
+      l.crisis = 0;
+      l.loyalty += 20;
+      news(r, l.name + " · Secours par la route commerciale (12 or).");
+    }
     const hungry = s.food < upkeep;
     if (!hungry) s.food -= upkeep;
     l.loyalty = Math.min(
@@ -524,6 +577,7 @@ export function orders(s: State, id: number) {
     rank: number,
     energy: number,
     action: () => void,
+    blocked = "",
   ) {
     add(
       key,
@@ -536,9 +590,11 @@ export function orders(s: State, id: number) {
       },
       r.rank < rank
         ? "Rang " + rank
-        : r.cooldown > r.time
-          ? "Recharge " + Math.ceil((r.cooldown - r.time) / 10) + " s"
-          : "",
+        : blocked
+          ? blocked
+          : r.cooldown > r.time
+            ? "Recharge " + Math.ceil((r.cooldown - r.time) / 10) + " s"
+            : "",
     );
   }
   if (!l.known) {
@@ -573,12 +629,16 @@ export function orders(s: State, id: number) {
   if (own && target) {
     add(
       "defend",
-      "Renforcer la défense",
+      "Renforts · −18 force adverse",
       { stone: 10, food: 12 },
       () => {
         target.boost -= 18;
       },
-      target.boost < 0 ? "Déjà renforcée" : "",
+      resistance(l, r, target).protectedUntilEnd
+        ? "Bouclier actif"
+        : target.boost < 0
+          ? "Déjà renforcée"
+          : "",
     );
   }
   if (own && id) {
@@ -589,11 +649,13 @@ export function orders(s: State, id: number) {
       () => sail(r, 0, id, "resupply"),
       r.ships.some((f) => f.to === id && f.mission === "resupply")
         ? "En route"
-        : "",
+        : !l.crisis && l.loyalty === 100
+          ? "Loyauté maximale"
+          : "",
     );
     add(
       "build",
-      "Fortifier · +7 défense",
+      "Fortifier · +10 défense",
       { stone: 16, wood: 12 },
       () => l.fort++,
       l.fort >= 4 ? "Maximum" : "",
@@ -627,6 +689,7 @@ export function orders(s: State, id: number) {
           { gold: 15 },
           () => {
             r.pacts.push(l.owner);
+            r.pressure = Math.max(0, (r.pressure ?? 0) - 1);
             r.ships = r.ships.filter(
               (f) =>
                 !hostile(f) ||
@@ -699,6 +762,7 @@ export function orders(s: State, id: number) {
       6,
       35,
       () => (l.faith = Math.min(100, l.faith + 45)),
+      l.faith === 100 ? "Déjà fidèle" : "",
     );
   }
   if (own && s.level >= 5)
@@ -707,16 +771,30 @@ export function orders(s: State, id: number) {
       "Bouclier · 60 s",
       5,
       45,
-      () => (l.shield = r.time + 600),
+      () => {
+        l.shield = r.time + 600;
+        r.shieldReady = r.time + 1200;
+      },
+      (r.shieldReady ?? 0) > r.time
+        ? "Recharge " + Math.ceil((r.shieldReady! - r.time) / 10) + " s"
+        : "",
     );
-  if (target) {
-    miracle(
-      "twister",
-      "Tornade · chasser la flotte",
-      7,
-      55,
-      () => (r.ships = r.ships.filter((f) => f !== target)),
-    );
+  if (target?.god === 0 && r.time < target.arrival) {
+    add("recall", "Rappeler la flotte", {}, () => {
+      r.ships = r.ships.filter((f) => f !== target);
+      s.wood += 10;
+      s.food += 13;
+    });
+  }
+  if (target && !resistance(l, r, target).protectedUntilEnd) {
+    if (target.god !== 0)
+      miracle(
+        "twister",
+        "Tornade · chasser la flotte",
+        7,
+        55,
+        () => (r.ships = r.ships.filter((f) => f !== target)),
+      );
     miracle(
       "avatar",
       "Avatar · +30 à votre camp",
@@ -725,7 +803,7 @@ export function orders(s: State, id: number) {
       () => (target.boost += target.god === 0 ? 30 : -30),
     );
   }
-  if (!own && !friend)
+  if (!own && !friend && l.fort)
     miracle("eruption", "Éruption · −2 fortifications", 9, 70, () => {
       l.fort = Math.max(0, l.fort - 2);
       l.faith = 0;
@@ -788,6 +866,9 @@ export function validRealm(r: Realm) {
         r.peace,
         r.tide,
         r.cooldown,
+        r.pressure ?? 0,
+        r.relaxAt ?? 0,
+        r.shieldReady ?? 0,
         r.rank,
       ) &&
       r.lands.every(

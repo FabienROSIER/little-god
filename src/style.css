@@ -349,13 +349,13 @@ article {
     margin-top: 3px;
   }
 }
-#stats i {
+:is(#stats, #balance) i {
   display: flex;
   align-items: center;
   gap: 4px;
   color: #fff4d5;
 }
-#stats svg {
+:is(#stats, #balance) svg {
   width: 1.22em;
   height: 1.22em;
   fill: none;
@@ -363,16 +363,16 @@ article {
   stroke-width: 2;
   stroke-linejoin: round;
 }
-#stats i:nth-child(2) svg {
+:is(#stats, #balance) i:nth-child(2) svg {
   stroke: #ff916a;
 }
-#stats i:nth-child(3) svg {
+:is(#stats, #balance) i:nth-child(3) svg {
   stroke: #e6ab74;
 }
-#stats i:nth-child(4) svg {
+:is(#stats, #balance) i:nth-child(4) svg {
   stroke: #b3d4e5;
 }
-#stats i:last-child svg {
+:is(#stats, #balance) i:last-child svg {
   fill: #ffdc91;
 }
 /* A single power tray keeps the ground visible between the controls. */

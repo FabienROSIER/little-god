@@ -52,8 +52,17 @@ for (const defense of [false, true])
         await expect(page.locator("#info")).toContainText("Livraison");
         await action("zoom");
         await capture("colonie");
+        await expect(page.locator("#waters")).toHaveClass(/closeup/);
+        await page.mouse.move(110, 260);
+        await page.mouse.down();
+        await page.mouse.move(187, 260, { steps: 4 });
+        await page.mouse.up();
+        await capture("rotation");
         await action("zoom");
         await tap("#land-3");
+        await expect(page.locator("#info")).toContainText(
+          "Pression des rivaux",
+        );
         await action("attack");
         await tap("dialog article button");
         await tap("#seaSpeed");
@@ -75,6 +84,9 @@ for (const defense of [false, true])
         await expect(
           page.locator("#info p").filter({ hasText: "Loyauté" }),
         ).toContainText("Bouclier");
+        await expect(page.locator("#info .safe")).toContainText(
+          "Bouclier actif",
+        );
         await capture("defense");
         await tap("#seaSpeed");
         await tap("#seaSpeed");
