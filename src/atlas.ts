@@ -92,14 +92,38 @@ export function navigation(
   }
   $("archipel").onclick = () => open(s.realm ? (warning(s.realm)?.to ?? 0) : 0);
   const waters = $("waters");
-  let drag = 0;
+  let drag = 0,
+    downX = 0,
+    downY = 0,
+    moved = false;
+  const describe = (p: State["people"][number]) =>
+    p.name +
+    " · " +
+    p.job +
+    "\nFaim " +
+    Math.round(p.hunger) +
+    " % · Fatigue " +
+    Math.round(p.fatigue) +
+    " % · Foi " +
+    Math.round(p.faith) +
+    " %";
+  waters.onpointerup = (e) => {
+    if (!zoom || moved || !waters.hasPointerCapture(e.pointerId)) return;
+    const land = s.realm!.lands[selected];
+    const p = map?.pick(land, e.clientX, e.clientY);
+    if (p) controls.modal(land.name, describe(p));
+  };
+
   waters.onpointerdown = (e) => {
     if (!zoom || !e.isPrimary) return;
-    drag = e.clientX;
+    downX = drag = e.clientX;
+    downY = e.clientY;
+    moved = false;
     waters.setPointerCapture(e.pointerId);
   };
   waters.onpointermove = (e) => {
     if (!zoom || !waters.hasPointerCapture(e.pointerId)) return;
+    moved ||= Math.hypot(e.clientX - downX, e.clientY - downY) > 6;
     map?.rotate((drag - e.clientX) * 0.013);
     drag = e.clientX;
   };
@@ -141,7 +165,12 @@ export function navigation(
       )
         panel.scrollTop = 0;
       alertTime = performance.now() + 2400;
-      tone(470);
+      if (key === "attack") zoom = true;
+      if (key === "grace" || key === "surge") {
+        panel.scrollTop = 0;
+        zoom = true;
+        tone(key === "grace" ? 660 : 220, 0.8);
+      } else tone(470);
       save(s);
       update();
     };
@@ -177,6 +206,18 @@ export function navigation(
     const b = (e.target as HTMLElement).closest("button");
     if (!b || b.disabled) return;
     const k = b.dataset.action!;
+    if (k === "census") {
+      const island = s.realm!.lands[selected],
+        town = selected ? island.town : s;
+      if (town)
+        controls.modal(
+          island.name + " · " + town.people.length + " habitants",
+          town.log.slice(0, 2).join("\n") +
+            "\n\n" +
+            town.people.map(describe).join("\n\n"),
+        );
+      return;
+    }
     if (k === "zoom") {
       panel.scrollTop = 0;
       zoom = !zoom;
@@ -222,6 +263,14 @@ export function navigation(
       tone(117, 1);
     }
     if (!active() || !r) return;
+    const assault = r.ships.find(
+      (f) => f.god === 0 && f.mission === "attack" && f.arrival <= r.time,
+    );
+    if (assault && shown !== assault.start && !danger) {
+      shown = assault.start;
+      controls.slow();
+      tone(180, 0.4);
+    }
     const l = r.lands[selected],
       mine = l.owner === 0,
       pact = r.pacts.includes(l.owner);
@@ -294,6 +343,10 @@ export function navigation(
       );
     }
     let html = "";
+    panel.classList.toggle(
+      "combat",
+      tab === "land" && r.ships.some((f) => f.to === selected && hostile(f)),
+    );
     if (tab === "realm") {
       const greatest = r.victories.length
         ? "Victoire · " + r.victories.join(", ")
@@ -366,14 +419,15 @@ export function navigation(
       html = "<h2>" + (l.known ? l.name : "Terre inconnue") + "</h2>";
       const battle = r.ships.find((f) => f.to === selected && hostile(f));
       if (l.known) {
-        html +=
-          '<p style="color:' +
-          color(l.owner) +
-          '">' +
-          owner +
-          " · " +
-          biomes[l.kind] +
-          "</p>";
+        if (!battle)
+          html +=
+            '<p style="color:' +
+            color(l.owner) +
+            '">' +
+            owner +
+            " · " +
+            biomes[l.kind] +
+            "</p>";
         if (l.id && !battle)
           html +=
             "<p>" +
@@ -387,13 +441,39 @@ export function navigation(
             l.pop +
             " hab. · Défense " +
             defense(l, r) +
-            "<br>" +
+            (battle ? " · " : "<br>") +
             (mine ? "Loyauté " + l.loyalty : "Influence " + l.faith) +
             " %" +
             (l.shield > r.time
               ? " · Bouclier " + seconds(l.shield - r.time)
               : "") +
             "</p>";
+        if (l.id && mine && l.town && !battle) {
+          const local = l.town,
+            site = local.sites.find((b) => b.built < 1 && b.stock < 0);
+          html +=
+            '<p class="stores">Réserves locales · ' +
+            local.food +
+            " vivres · " +
+            local.wood +
+            " bois · " +
+            local.stone +
+            " pierres" +
+            (site
+              ? "<br>" +
+                site.kind +
+                " en chantier · " +
+                Math.floor(site.built * 100) +
+                " %"
+              : "") +
+            (l.workshop
+              ? "<br>Atelier · " +
+                (local.wood >= 8 && local.stone >= 4
+                  ? "prêt pour la livraison"
+                  : "en attente de matériaux")
+              : "") +
+            "</p>";
+        }
         if (l.id && mine && !battle) {
           html +=
             '<p class="income">Entretien · ' +
@@ -456,6 +536,31 @@ export function navigation(
             f,
           );
           const favorable = f.god === 0 ? !repelled : repelled;
+          const phase =
+            r.time < f.arrival
+              ? "Traversée"
+              : f.end - r.time > 50
+                ? "Débarquement"
+                : "Dernier élan";
+          html +=
+            '<div class="phase"><strong>' +
+            phase +
+            '</strong><progress max="' +
+            (f.end - f.start) +
+            '" value="' +
+            (r.time - f.start) +
+            '"></progress></div>';
+          if (f.intervention)
+            html +=
+              '<p class="stores">' +
+              (f.intervention === "grace"
+                ? "Grâce active · +7"
+                : "Élan final · +18") +
+              "</p>";
+          else if (!protectedUntilEnd && (mine || f.god === 0))
+            html +=
+              '<p class="income">Un seul choix · Grâce ou Élan dans les 5 dernières secondes.</p>';
+
           html +=
             '<p class="' +
             (favorable ? "safe" : "danger") +
@@ -474,13 +579,24 @@ export function navigation(
       }
       const zoomButton = l.known
         ? '<button data-action="zoom">' +
-          (zoom ? "‹ Carte de l’archipel" : "Vue rapprochée") +
+          (battle
+            ? zoom
+              ? "‹ Carte"
+              : "Observer"
+            : zoom
+              ? "‹ Carte de l’archipel"
+              : "Vue rapprochée") +
           "</button>"
         : "";
-      if (zoom || !battle) html += zoomButton;
+      if (battle && zoomButton) html = zoomButton + html;
+      else html += zoomButton;
+      if (!battle && l.known && l.owner >= 0 && zoom)
+        html += '<button data-action="census">Voir les habitants</button>';
       const actions = orders(s, selected);
       if (battle) {
         const priority = [
+          "grace",
+          "surge",
           "defend",
           "shield",
           "recall",
@@ -503,7 +619,6 @@ export function navigation(
           "<small>" +
           [a.cost, a.reason].filter(Boolean).join(" · ") +
           "</small></button>";
-      if (!zoom && battle) html += zoomButton;
     }
     if (html !== last) {
       const top =

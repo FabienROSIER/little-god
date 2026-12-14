@@ -61,6 +61,11 @@ export function batch(scene: T.Object3D, limit: number) {
     },
     flush() {
       for (const m of batches.values()) {
+        if (!m.count) continue;
+        m.instanceMatrix.clearUpdateRanges();
+        m.instanceMatrix.addUpdateRange(0, m.count * 16);
+        m.instanceColor?.clearUpdateRanges();
+        m.instanceColor?.addUpdateRange(0, m.count * 3);
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
@@ -183,6 +188,26 @@ export function models(scene: T.Object3D) {
           return;
         }
         let a = k * Math.min(1, 0.55 + stock / 10) * v.built;
+        if (miniature) {
+          add(
+            i % 3 ? "stone" : "fir",
+            snow
+              ? 0xd4eaf3
+              : kind === "Verger"
+                ? 0xff9d23
+                : i % 2
+                  ? 0x318647
+                  : 0x65b431,
+            x,
+            y + 0.98 * a,
+            z,
+            1.42 * a,
+            1.76 * a,
+            1.4 * a,
+            i,
+          );
+          return;
+        }
         add("pole", brown, x, y + 0.45 * a, z, 0.21 * a, a, 0.21 * a, 0, sway);
         if (i % 3 === 0 && kind === "Arbre") {
           for (let j = 0; j < 3; j++)

@@ -335,7 +335,7 @@ function walk(
   p.x += vx * speed;
   p.z += vz * speed;
 }
-function work(s: State, p: Person, buildings: Site[]) {
+export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
   p.hunger += 0.09;
   p.fatigue += 0.074;
   if (p.bless) p.bless--;
@@ -348,8 +348,14 @@ function work(s: State, p: Person, buildings: Site[]) {
   if (p.fear) {
     p.fear--;
     p.job = "Fuit";
-    p.x *= 0.967;
-    p.z += (2 - p.z) * 0.035;
+    if (shelter) {
+      p.job = "À l’abri";
+      p.x += (shelter.x - p.x) * 0.075;
+      p.z += (shelter.z + 0.75 - p.z) * 0.075;
+    } else {
+      p.x *= 0.967;
+      p.z += (2 - p.z) * 0.035;
+    }
     p.target = -1;
     return;
   }
@@ -371,7 +377,7 @@ function work(s: State, p: Person, buildings: Site[]) {
     if (p.carry === "Arbre") s.wood += 2;
     else if (p.carry === "Roche") s.stone += 2;
     else s.food += s.dry ? 1 : p.bless ? 6 : 3;
-    p.carry = undefined;
+    delete p.carry;
     p.wait = 10;
     return;
   }

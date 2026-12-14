@@ -52,6 +52,12 @@ for (const defense of [false, true])
         await expect(page.locator("#info")).toContainText("Livraison");
         await action("zoom");
         await capture("colonie");
+        await action("census");
+        await expect(page.locator("dialog article")).toContainText(
+          city.people.at(-1).name,
+        );
+        await capture("habitants");
+        await tap("#close");
         await expect(page.locator("#waters")).toHaveClass(/closeup/);
         await page.mouse.move(110, 260);
         await page.mouse.down();
@@ -65,6 +71,10 @@ for (const defense of [false, true])
         );
         await action("attack");
         await tap("dialog article button");
+        await tap("#seaPause");
+        await action("grace");
+        await expect(page.locator("#info")).toContainText("Grâce active");
+        await tap("#seaPause");
         await tap("#seaSpeed");
         await tap("#seaSpeed");
         await expect(page.locator("#info")).toContainText("Colonie", {
@@ -102,3 +112,34 @@ for (const defense of [false, true])
       expect(errors).toEqual([]);
     },
   );
+test("Un élan sur la plage renverse un combat mal engagé", async ({ page }) => {
+  const s = create(42);
+  for (let i = 0; i < 32000 && s.people.length < 60; i++) tick(s);
+  const r = realm(s);
+  order(s, 3, "attack");
+  const f = r.ships[0];
+  f.strength = 18;
+  r.time = f.end - 70;
+  await page.addInitScript(
+    (s) => localStorage.setItem("little-god-v1", JSON.stringify(s)),
+    s,
+  );
+  await page.goto("./");
+  await page.tap("#resume");
+  await page.tap("#pause");
+  await page.tap("#archipel");
+  await page.tap("#land-3");
+  await page.tap("[data-action=zoom]");
+  await expect(page.locator("#info .danger")).toContainText("Défense favorite");
+  await page.tap("#seaPause");
+  const final = page.locator("[data-action=surge]");
+  await expect(final).toBeEnabled({ timeout: 15000 });
+  await page.tap("#seaPause");
+  await final.tap();
+  await expect(page.locator("#info .safe")).toContainText("Avantage offensif");
+  await page.screenshot({ path: "captures/archipel-elan.png" });
+  await page.tap("#seaPause");
+  await expect(page.locator("#info")).toContainText("Colonie", {
+    timeout: 30000,
+  });
+});

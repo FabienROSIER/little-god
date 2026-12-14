@@ -149,3 +149,94 @@ test("Le bouclier a une recharge commune et les routes fortifiées secourent les
   assert.equal(r.gold, gold + 2 - 12);
   assert.ok(l.loyalty >= 80);
 });
+test("Les cinq fondateurs survivent au voyage, récoltent et bâtissent dans une colonie persistante", () => {
+  const [s, r] = voyage(),
+    names = s.people.slice(-5).map((p) => p.name);
+  order(s, 1, "settle");
+  run(s, 140);
+  const l = r.lands[1],
+    town = l.town;
+  assert.deepEqual(
+    town.people.map((p) => p.name),
+    names,
+  );
+  for (const key of ["build", "build", "build", "build", "route"])
+    order(s, 1, key);
+  run(s, 5600);
+  assert.equal(town.people.length, l.pop);
+  assert.ok(town.people.length > 10);
+  assert.ok(
+    town.sites.filter((b) => b.kind === "Maison" && b.built === 1).length > 2,
+  );
+  assert.ok(town.wood > 10 && town.stone > 10);
+  const restored = JSON.parse(JSON.stringify(s));
+  run(restored, 80);
+  run(s, 80);
+  assert.deepEqual(restored.realm, r);
+});
+test("La fête et l’atelier sollicitent les ressources de la colonie", () => {
+  const [s, r] = voyage();
+  order(s, 1, "settle");
+  run(s, 130);
+  const l = r.lands[1],
+    t = l.town;
+  t.food = 44;
+  l.loyalty = 59;
+  order(s, 1, "feast");
+  assert.equal(t.food, 32);
+  assert.equal(l.loyalty, 74);
+  assert.ok(t.people.every((p) => p.bless === 100));
+  t.wood = t.stone = 60;
+  order(s, 1, "route");
+  const baseline = structuredClone(s);
+  order(s, 1, "workshop");
+  run(s, 220);
+  run(baseline, 220);
+  assert.equal(r.gold, baseline.realm.gold + 5);
+});
+test("Une seule intervention, effet de loyauté et fenêtre de l’élan final", () => {
+  const [s, r] = voyage();
+  order(s, 3, "attack");
+  const fleet = r.ships[0];
+  fleet.strength = 22;
+  const late = structuredClone(s);
+  order(s, 3, "grace");
+  run(s, fleet.end - 40);
+  order(s, 3, "surge");
+  assert.equal(s.energy, 80);
+  run(s, 60);
+  assert.equal(r.lands[3].loyalty, 68);
+  order(late, 3, "surge");
+  assert.equal(late.energy, 100);
+  run(late, fleet.end - 40);
+  order(late, 3, "surge");
+  assert.equal(late.energy, 60);
+  run(late, 60);
+  assert.equal(late.realm.lands[3].owner, 0);
+  assert.equal(late.realm.lands[3].loyalty, 48);
+});
+test("Migration des anciennes colonies sans perte de population ni de routes", () => {
+  const [s, r] = voyage();
+  order(s, 1, "settle");
+  run(s, 140);
+  order(s, 1, "route");
+  for (const l of r.lands) delete l.town;
+  let data = "";
+  globalThis.localStorage = {
+    getItem: () => data,
+    setItem: (_, v) => (data = v),
+  };
+  save(s);
+  const restored = load();
+  const l = realm(restored).lands[1];
+  assert.equal(l.town.people.length, 5);
+  assert.equal(l.route, true);
+  assert.equal(l.owner, 0);
+  assert.equal(restored.people.length, 55);
+  l.town.people[0].hunger = null;
+  save(restored);
+  const repaired = realm(load()).lands[1];
+  assert.equal(repaired.route, true);
+  assert.equal(repaired.town.people.length, 5);
+  assert.ok(Number.isFinite(repaired.town.people[0].hunger));
+});

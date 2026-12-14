@@ -463,3 +463,15 @@ nav button.active {
   border-left: 11px solid #ffdc91;
   border-right: 0;
 }
+#fps {
+  position: fixed;
+  left: 8px;
+  top: 43%;
+  z-index: 4;
+  border-radius: 8px;
+  padding: 4px 7px;
+  background: #051c2ecc;
+  color: #b1ffde;
+  font: 11px monospace;
+  pointer-events: none;
+}

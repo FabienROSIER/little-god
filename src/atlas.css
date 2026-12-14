@@ -331,3 +331,50 @@ main #archipel.danger {
     gap: 4px;
   }
 }
+#info p.stores {
+  color: #ffd47d;
+  font-size: 0.95em;
+}
+#info .phase {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0;
+  color: #ffdd9c;
+}
+#info .phase progress {
+  width: 50%;
+  height: 9px;
+  accent-color: #ffc964;
+}
+#info button[data-action="grace"] {
+  background: linear-gradient(#317967, #154339);
+}
+#info button[data-action="surge"] {
+  background: linear-gradient(#694d95, #372951);
+}
+#waters.closeup:after {
+  content: "Glisser pour tourner · Toucher un habitant";
+}
+#info .phase strong {
+  font-size: 1em;
+}
+#atlas #info.combat button[data-action="zoom"] {
+  width: auto;
+  float: right;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 10px;
+}
+#info.combat p {
+  margin: 4px 0;
+}
+#info.combat .phase {
+  clear: both;
+}
+#info.combat button[data-action="surge"]:enabled {
+  box-shadow: 0 0 12px #c485ff;
+}
+#info.combat p.income {
+  line-height: 1.2;
+}

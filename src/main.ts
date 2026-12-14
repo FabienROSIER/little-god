@@ -122,6 +122,31 @@ function modal(
   dialog.showModal();
 }
 el("#close").onclick = () => dialog.close();
+const fps = el("#fps");
+let sampleStart = 0,
+  frames = 0;
+function measure(now: number) {
+  if (fps.hidden) return;
+  if (dialog.open || document.hidden || pause) {
+    sampleStart = 0;
+    return;
+  }
+  if (!sampleStart) {
+    sampleStart = now;
+    frames = 0;
+    return;
+  }
+  frames++;
+  if (now - sampleStart < 1000) return;
+  fps.textContent =
+    Math.round((1000 * frames) / (now - sampleStart)) +
+    " i/s · " +
+    game.renderer.domElement.width +
+    " × " +
+    game.renderer.domElement.height;
+  sampleStart = now;
+  frames = 0;
+}
 function settings() {
   modal(
     "Réglages",
@@ -150,6 +175,15 @@ function settings() {
         () => {
           quality = (quality + 1) % 3;
           game.quality(quality);
+          settings();
+        },
+      ],
+      [
+        "Compteur de fluidité · " + (fps.hidden ? "Masqué" : "Visible"),
+        () => {
+          fps.hidden = !fps.hidden;
+          fps.textContent = "Mesure…";
+          sampleStart = 0;
           settings();
         },
       ],
@@ -456,6 +490,7 @@ let last = performance.now(),
 function frame(now: number) {
   const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
   last = now;
+  measure(now);
   if (trials.active()) {
     trials.frame(dt);
     requestAnimationFrame(frame);
@@ -463,6 +498,7 @@ function frame(now: number) {
   }
   const stopped = dialog.open || pause || document.hidden;
   if (!title && !stopped) {
+    game.adapt(dt);
     const entries = s.log[0],
       population = s.people.length;
     acc += dt * speed;

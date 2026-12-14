@@ -64,7 +64,22 @@ export function view(
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
     renderer.setSize(innerWidth, innerHeight, false);
   }
+  function adapt(dt: number) {
+    if (mode || !dt) return;
+    slow =
+      dt > 0.038
+        ? Math.max(0, slow) + 1
+        : dt < 0.022
+          ? Math.min(0, slow) - 1
+          : 0;
+    if ((slow >= 20 && ratio > 0.85) || (slow <= -240 && ratio < 1.5)) {
+      ratio = Math.max(0.85, Math.min(1.5, ratio + (slow > 0 ? -0.25 : 0.125)));
+      slow = 0;
+      renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+    }
+  }
   function quality(n: number) {
+    slow = 0;
     mode = n;
     ratio = [1.5, 0.85, 2][n];
     sun.castShadow = n !== 1;
@@ -253,11 +268,6 @@ export function view(
       if (Math.abs(span - goal) < 0.01) transition = false;
     }
     if (!paused) clock += dt;
-    if (!mode && dt > 0.038 && ratio > 0.9 && !paused && ++slow > 65) {
-      ratio -= 0.25;
-      slow = 0;
-      resize();
-    }
     const wide = aspect > 1.13;
     const fixed = run || snow;
     const size = fixed
@@ -315,6 +325,7 @@ export function view(
   }
   return {
     render,
+    adapt,
     renderer,
     shadows: () => mode !== 1,
     project,
