@@ -168,7 +168,12 @@ export function view(
     tap(hit.point, pick);
   };
   window.addEventListener("keydown", (e) => {
-    if (document.querySelector("dialog[open],#arena:not([hidden])")) return;
+    if (
+      document.querySelector(
+        "dialog[open],#arena:not([hidden]),#atlas:not([hidden])",
+      )
+    )
+      return;
     if (e.key === "ArrowLeft") angle += 0.14;
     if (e.key === "ArrowRight") angle -= 0.14;
     if (["ArrowUp", "ArrowDown", "-", "+"].includes(e.key)) {
@@ -331,6 +336,7 @@ export function view(
   }
   return {
     render,
+    renderer,
     project,
     fx,
     home,

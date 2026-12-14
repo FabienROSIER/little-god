@@ -438,6 +438,24 @@ export function models(scene: T.Scene) {
           0.065 + 0.042 * Math.sin(i + 3 * t),
         );
       }
+    if (s.level >= 3) {
+      // A landing stage on the south beach, where the path reaches the sea.
+      let coast = 6;
+      while (coast < 11 && height(s.seed, 0, coast) > 0.12) coast += 0.08;
+      for (let j = 0; j < 12; j++) {
+        const z = coast - 0.48 + j * 0.22;
+        add("box", j % 2 ? 0xa66636 : 0xc98644, 0, 0.26, z, 1.22, 0.17, 0.2);
+        if (j % 3 === 0)
+          for (const d of [-1, 1])
+            add("pole", brown, 0.58 * d, 0.12, z, 0.13, 0.86, 0.14);
+      }
+      const y = 0.39 + 0.05 * Math.sin(t * 2);
+      add("stone", brown, 1.25, y, coast + 1, 0.89, 0.64, 2.1);
+      add("pole", brown, 1.25, y + 0.98, coast + 1, 0.09, 2, 0.09);
+      add("box", cream, 1.25, y + 1.12, coast + 1, 1.18, 1.22, 0.095, 0.34);
+      add("box", 0xdf623b, 1.25, y + 1.18, coast + 1, 1.22, 0.31, 0.14, 0.34);
+      add("box", 0xffbc39, 1.52, y + 1.94, coast + 1, 0.55, 0.28, 0.05);
+    }
     s.people.forEach((p, i) => {
       let pose = poses.get(p);
       if (!pose) {

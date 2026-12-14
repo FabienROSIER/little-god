@@ -14,6 +14,17 @@ Jeu de divinité en 3D pour navigateur WebGL 2. Le village construit, récolte e
 
 Les six maisons se répartissent en deux quartiers séparés par une prairie. Leurs améliorations permettent de loger jusqu’à 60 habitants. Dans les réglages, choisissez **Observer sans interface** pour laisser le monde vivre à son rythme. Touchez l’île ou appuyez sur Échap pour faire revenir les commandes.
 
+## L’archipel
+
+- **Niveau 3** — Le port apparaît. Touchez **Archipel** pour lancer la simulation maritime et révéler neuf îles, dont cinq sous la brume. La carte et le village partagent le temps, la pause, les ressources et la sauvegarde. Les anciennes parties gardent leur capitale.
+- **Niveau 4** — Sur une terre inhabitée, confirmez le départ de cinq habitants. Ouvrez ensuite une route pour recevoir de l’or et les produits locaux. Un navire part toutes les 20 secondes simulées. Les colonies consomment des vivres et peuvent se révolter à zéro loyauté. Envoyez du ravitaillement en cas de pénurie.
+- **Niveau 5** — Touchez une île rivale. Une offrande augmente votre influence. À 50 %, proposez une alliance. À 100 %, proposez le rattachement de l’île. Une offensive coûte des réserves et réduit votre influence. La force dépend de la population et de la croyance de la capitale. La défense l’emporte à égalité.
+- **Invasion** — L’alerte ramène le jeu à vitesse normale. Touchez-la pour rejoindre l’île menacée. Renforcez sa défense ou activez un bouclier avant la fin du compte à rebours. La capitale peut perdre des réserves et de l’or, une colonie peut changer de camp.
+- **Rangs 6 à 10** — Étendez votre influence par les colonies et les alliances. Les miracles maritimes dépensent de l’énergie et de la ferveur en préservant les 85 points nécessaires aux pouvoirs du village. Leur recharge commune dure dix secondes. Sur la capitale, utilisez les marées, la trêve ou la création d’une dixième île. Les autres miracles dépendent de la cible et de la présence d’une flotte.
+- **Royaume** affiche les cinq voies de victoire. Après une victoire, continuez librement ou confirmez une ascension. Cette dernière remplace la partie et accorde dix pièces d’or supplémentaires au prochain port par ascension cumulée.
+
+La capitale conserve la simulation individuelle. Les autres îles utilisent une simulation collective dans `src/realm.ts`. Les cinq divinités sont locales et autonomes. `src/seascape.ts` partage le moteur de rendu du village et `src/atlas.ts` gère les commandes de la carte. Les défis suspendent aussi le temps de l’archipel.
+
 ## Prières et conséquences
 
 Le bouton ⊕ rapproche la caméra, puis ⌖ la ramène à la vue d’ensemble. Une auréole signale la sélection. Les prières s’affichent en doré dans les chroniques et indiquent le pouvoir utile. Ouvrez-les pour choisir ce pouvoir puis touchez la zone concernée. Exaucer une prière peut donner 8 points de ferveur et avancer une naissance. Le bonus est limité à une fois toutes les 15 secondes simulées.
