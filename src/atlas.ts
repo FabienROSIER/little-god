@@ -12,6 +12,7 @@ import {
   colonyRecoveryStock,
   colonyDefenseAdvice,
   defense,
+  diplomaticTruceAdvice,
   risk,
   resistance,
   might,
@@ -92,6 +93,10 @@ export function navigation(
     panel = $("info"),
     tags: HTMLButtonElement[] = [];
   const active = () => !atlas.hidden;
+  let verdict: { entry: string; until?: number } | undefined;
+  function receiveBattleOutcome(entry: string) {
+    verdict = { entry };
+  }
   function select(id: number) {
     alertTime = 0;
     selected = id;
@@ -169,6 +174,7 @@ export function navigation(
     drag = e.clientX;
   };
   $("isle").onclick = () => {
+    verdict = undefined;
     atlas.hidden = true;
     $("main").hidden = false;
     controls.restore();
@@ -200,11 +206,11 @@ export function navigation(
           .join("\n"),
       );
   };
-  function click(key: string) {
+  function click(key: string, island = selected) {
     const r = s.realm!;
     const commit = () => {
       const previousFleets = r.ships.length;
-      const msg = order(s, selected, key);
+      const msg = order(s, island, key);
       const launched = r.ships.length > previousFleets;
       $("notice").textContent = msg;
       if (
@@ -263,6 +269,10 @@ export function navigation(
     const b = (e.target as HTMLElement).closest("button");
     if (!b || b.disabled) return;
     const k = b.dataset.action!;
+    if (k === "diplomatic-truce" && tab === "realm") {
+      if (diplomaticTruceAdvice(s)) click("peace", 0);
+      return;
+    }
     if (k === "suggest-exploration") {
       const target = explorationTarget();
       if (target) select(target.id);
@@ -383,6 +393,12 @@ export function navigation(
       .forEach((el, i) => {
         el.textContent = String(values[i]);
       });
+    const now = performance.now();
+    // Give the outcome reading time only when no live attack needs the banner.
+    if (verdict && !danger) {
+      verdict.until ??= now + 4000;
+      if (now >= verdict.until) verdict = undefined;
+    }
     $("dispatch").textContent = danger
       ? "⚠ " +
         gods[danger.god] +
@@ -390,12 +406,13 @@ export function navigation(
         r.lands[danger.to].name +
         " · " +
         seconds(danger.end - r.time)
-      : publicRealmEntry(r, r.history[0]);
+      : (verdict?.entry ??
+        (now < alertTime
+          ? $("notice").textContent
+          : publicRealmEntry(r, r.history[0])));
     $("dispatch").classList.toggle("danger", !!danger);
-    $("notice").hidden = performance.now() > alertTime || !danger;
+    $("notice").hidden = now > alertTime || !danger;
     waters.classList.toggle("closeup", zoom);
-    if (!danger && performance.now() < alertTime)
-      $("dispatch").textContent = $("notice").textContent;
 
     const welcome = r.ships.find(
       (f) => f.welcomeCargo === true && voyageSeconds(f, r.time) > 0,
@@ -477,10 +494,22 @@ export function navigation(
       const greatest = r.victories.length
         ? "Victoire · " + r.victories.join(", ")
         : "Chemins de victoire";
-      html =
-        "<h2>" +
-        greatest +
-        "</h2><p>" +
+      html = "<h2>" + greatest + "</h2>";
+      const truce = diplomaticTruceAdvice(s);
+      if (truce) {
+        const god = gods[truce.port.owner];
+        html +=
+          '<div class="diplomatic-truce"><p class="income">' +
+          truce.port.name +
+          ", dernier port " +
+          (/^[aeiouyàâéèêïôù]/i.test(god) ? "d’" : "de ") +
+          god +
+          ", risque de tomber. La Trêve arrête ce raid, mais aussi tes offensives.</p>" +
+          orderButton({ ...truce.action, id: "diplomatic-truce" }) +
+          "</div>";
+      }
+      html +=
+        "<p>" +
         r.lands
           .filter((land) => land.owner === 0)
           .reduce((sum, land) => sum + land.pop, 0) +
@@ -948,5 +977,5 @@ export function navigation(
         b.style.top = y + "px";
       }
   }
-  return { active, render, update };
+  return { active, render, update, receiveBattleOutcome };
 }

@@ -52,7 +52,16 @@ export function province(capital: State, l: Land) {
     const { ground, water } = zoom ? close! : small;
     if (l.town) state = l.town;
     if (zoom || changed || t - last > 0.7) {
-      update(state, t, night, dt, l.kind === 7, !zoom, l.kind === 3);
+      update(
+        state,
+        t,
+        night,
+        dt,
+        l.kind === 7,
+        !zoom,
+        l.kind === 3,
+        l.known && l.kind === 8,
+      );
       last = t;
     }
     previous = zoom;

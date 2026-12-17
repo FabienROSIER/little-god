@@ -504,3 +504,8 @@ main #archipel.danger {
     letter-spacing: -0.15px;
   }
 }
+
+#info .diplomatic-truce button {
+  width: 100%;
+  margin-inline: 0;
+}

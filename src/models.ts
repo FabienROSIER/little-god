@@ -346,6 +346,7 @@ function sanctuary(
   night: boolean,
   snow: boolean,
   mini: boolean,
+  votiveBelfry: boolean,
 ) {
   const sandstone = 0xe4c898,
     aged = 0xa88968,
@@ -376,24 +377,48 @@ function sanctuary(
       0.9,
       side === 1 ? 0 : Math.PI,
     );
-  part("stone", brass, 0, 2.82, 0, 0.91, 0.9, 0.34);
-  for (const z of [-0.137, 0.137])
-    part("light", 0xffda7a, 0, 2.82, z, 0.61, 0.58, 0.14);
-  for (let j = 0; j < 8; j++) {
-    if (j === 6) continue; // the lower ray is the stone support
-    const angle = (j * Math.PI) / 4;
-    part(
-      "box",
-      brass,
-      0.53 * Math.cos(angle),
-      2.82 + 0.53 * Math.sin(angle),
-      0,
-      0.235,
-      0.095,
-      0.115,
-      0,
-      angle,
-    );
+  if (votiveBelfry) {
+    // Settled Opale already has a sanctuary. Its bellcote replaces the sun.
+    for (const side of [-1, 1]) {
+      part("box", sandstone, side * 0.44, 2.76, 0, 0.21, 0.91, 0.39);
+      part(
+        "wedge",
+        snow ? 0xecf5e9 : 0x327798,
+        side * 0.31,
+        3.35,
+        0,
+        0.62,
+        0.28,
+        0.56,
+        side === 1 ? 0 : Math.PI,
+      );
+    }
+    part("box", sandstone, 0, 3.205, 0, 1.19, 0.14, 0.46);
+    part("box", aged, 0, 3.09, 0, 0.08, 0.16, 0.12);
+    part("stone", brass, 0, 2.88, 0, 0.46, 0.45, 0.36);
+    part("box", brass, 0, 2.66, 0, 0.49, 0.1, 0.37);
+    // Keep an amber reflection legible at phone scale within the aperture.
+    part("light", 0xffce73, 0, 2.83, 0.14, 0.34, 0.33, 0.13);
+  } else {
+    part("stone", brass, 0, 2.82, 0, 0.91, 0.9, 0.34);
+    for (const z of [-0.137, 0.137])
+      part("light", 0xffda7a, 0, 2.82, z, 0.61, 0.58, 0.14);
+    for (let j = 0; j < 8; j++) {
+      if (j === 6) continue; // the lower ray is the stone support
+      const angle = (j * Math.PI) / 4;
+      part(
+        "box",
+        brass,
+        0.53 * Math.cos(angle),
+        2.82 + 0.53 * Math.sin(angle),
+        0,
+        0.235,
+        0.095,
+        0.115,
+        0,
+        angle,
+      );
+    }
   }
   if (!mini) {
     part("box", aged, 0, 0.43, 0.04, 0.54, 0.23, 0.43);
@@ -638,6 +663,7 @@ export function models(scene: T.Object3D) {
     snow = false,
     miniature = false,
     limestoneFlank = false,
+    votiveBelfry = false,
   ) => {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
@@ -823,7 +849,8 @@ export function models(scene: T.Object3D) {
           roll = 0,
           pitch = 0,
         ) => add(m, c, x + u, y + h * a, z + w, W, H * a, D, yaw, roll, pitch);
-        if (shrine) sanctuary(part, t, !!s.crowned, night, snow, miniature);
+        if (shrine)
+          sanctuary(part, t, !!s.crowned, night, snow, miniature, votiveBelfry);
         else {
           const variant =
             Math.abs(Math.round(x * 11) + Math.round(z * 7)) % cottages.length;

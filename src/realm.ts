@@ -453,6 +453,33 @@ export function colonyDefenseAdvice(
   if (l.shield > r.time)
     return { text: "Le Bouclier ne couvre pas la fin de ce raid." };
 }
+// Only report threats the player can already see; this does not change a raid.
+export function diplomaticTruceAdvice(
+  s: State,
+): { port: Land; action: Order } | undefined {
+  const r = s.realm;
+  if (!r || r.peace > r.time) return;
+  const rivals = r.lands.filter((l) => l.owner > 0);
+  if (new Set(rivals.map((l) => l.owner)).size !== 2) return;
+  const danger = r.ships.find((f) => {
+    const port = r.lands[f.to];
+    return (
+      f.mission === "raid" &&
+      f.god > 0 &&
+      f.start <= r.time &&
+      Math.ceil(f.end / 10) * 10 > r.time &&
+      r.lands[f.from]?.known &&
+      port?.known &&
+      port.owner > 0 &&
+      port.owner !== f.god &&
+      rivals.filter((l) => l.owner === port.owner).length === 1 &&
+      !resistance(port, r, f).repelled
+    );
+  });
+  if (!danger) return;
+  const action = orders(s, 0).find((o) => o.id === "peace" && !o.reason);
+  if (action) return { port: r.lands[danger.to], action };
+}
 export function risk(s: State, l: Land, r: Realm) {
   const diff = might(s) - defense(l, r);
   return diff <= 0
@@ -615,7 +642,14 @@ function route(r: Realm, s: State, l: Land): TradeReceipt {
   r.gold += gold;
   return { from: l.id, name: l.name, food, wood, stone, glory, gold };
 }
-function settle(s: State, r: Realm, f: Fleet, onTrade?: ObserveTrade) {
+type ObserveBattleOutcome = (entry: string) => void;
+function settle(
+  s: State,
+  r: Realm,
+  f: Fleet,
+  onTrade?: ObserveTrade,
+  onBattle?: ObserveBattleOutcome,
+) {
   const l = r.lands[f.to],
     name = l.name;
   if (f.mission === "support") {
@@ -706,13 +740,17 @@ function settle(s: State, r: Realm, f: Fleet, onTrade?: ObserveTrade) {
     (l.owner === 0 && r.pacts.includes(f.god))
   )
     return;
+  const involvesPlayer = f.god === 0 || l.owner === 0;
+  const reportBattle = (entry: string) => {
+    news(r, entry);
+    if (involvesPlayer) onBattle?.(entry);
+  };
   const { repelled } = resistance(l, r, f);
   if (repelled) {
     if (f.intervention === "grace" && l.owner === 0 && l.id)
       l.loyalty = Math.min(100, l.loyalty + 20);
     if (l.known)
-      news(
-        r,
+      reportBattle(
         name +
           (f.god === 0
             ? " · Votre assaut a été repoussé."
@@ -724,7 +762,7 @@ function settle(s: State, r: Realm, f: Fleet, onTrade?: ObserveTrade) {
     s.food = Math.floor(s.food * 0.65);
     s.wood = Math.floor(s.wood * 0.65);
     r.gold = Math.floor(r.gold * 0.75);
-    news(r, "Capitale pillée ! Réserves et or perdus.");
+    reportBattle("Capitale pillée ! Réserves et or perdus.");
     return;
   }
   if (f.god === 0) {
@@ -744,13 +782,14 @@ function settle(s: State, r: Realm, f: Fleet, onTrade?: ObserveTrade) {
   l.fort = Math.max(0, l.fort - 1);
   l.crisis = 0;
   if (l.known)
-    news(
-      r,
-      (lost ? "Colonie perdue · " : "") +
-        name +
-        " passe sous la bannière de " +
-        gods[f.god] +
-        ".",
+    reportBattle(
+      f.god === 0
+        ? name + " passe sous ta bannière."
+        : (lost ? "Colonie perdue · " : "") +
+            name +
+            " passe sous la bannière de " +
+            gods[f.god] +
+            ".",
     );
 }
 function rivalTurn(s: State, r: Realm) {
@@ -815,7 +854,11 @@ function rivalTurn(s: State, r: Realm) {
     news(r, "⚠ " + gods[god] + " attaque " + target.name + " !");
   }
 }
-export function advance(s: State, onTrade?: ObserveTrade) {
+export function advance(
+  s: State,
+  onTrade?: ObserveTrade,
+  onBattle?: ObserveBattleOutcome,
+) {
   const r = s.realm;
   if (!r) return;
   r.time++;
@@ -827,7 +870,8 @@ export function advance(s: State, onTrade?: ObserveTrade) {
         if (!assault || !reinforces(f, assault) || !stillOffersSupport(r, f))
           turnSupport(r, f);
       }
-    for (const f of r.ships) if (r.time >= f.end) settle(s, r, f, onTrade);
+    for (const f of r.ships)
+      if (r.time >= f.end) settle(s, r, f, onTrade, onBattle);
     r.ships = r.ships.filter((f) => r.time < f.end);
     progress(s, r);
     if (r.time >= r.next) rivalTurn(s, r);
