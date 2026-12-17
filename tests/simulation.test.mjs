@@ -63,11 +63,8 @@ test("Coûts, ciblage, progression et interactions", () => {
   populate(s, 8);
   assert.equal(s.people.length, 8);
 });
-test("Répondre à un besoin réel donne de la ferveur, sans gaspiller une bénédiction", () => {
+test("Répondre à une sécheresse donne de la ferveur, sans gaspiller une bénédiction", () => {
   const s = create(42);
-  assert.ok(cast(s, 1, q));
-  assert.equal(s.favors, 1);
-  assert.equal(s.glory, 8);
   s.glory = 50;
   const before = s.energy;
   assert.equal(cast(s, 3, { x: -5, z: -3 }), false);
@@ -76,7 +73,8 @@ test("Répondre à un besoin réel donne de la ferveur, sans gaspiller une bén�
   s.dry = 420;
   assert.ok(cast(s, 0, q));
   assert.equal(s.dry, 0);
-  assert.equal(s.favors, 2);
+  assert.equal(s.favors, 1);
+  assert.equal(s.glory, 58);
 });
 test("La pluie préserve les réserves, les ruines persistent après sauvegarde", () => {
   const s = create(42);

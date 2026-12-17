@@ -10,7 +10,7 @@ import { height, type Point } from "./world";
 export function view(
   s: State,
   canvas: HTMLCanvasElement,
-  tap: (q: Point, p?: Person | Site) => void,
+  tap: (q: Point, p?: Person | Site, inspectOnly?: Site) => void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -181,8 +181,34 @@ export function view(
         pick = v;
       }
     }
-    tap(hit.point, pick);
+    tap(hit.point, pick, pick ? undefined : orchardAt(e.clientX, e.clientY));
   };
+  function orchardAt(x: number, y: number) {
+    // At low tilt the ray through the leaves can hit terrain behind the tree.
+    // Test the visible crown for inspection only, after villagers/buildings.
+    const center = new T.Vector3(),
+      px = innerHeight / span;
+    let nearest: Site | undefined;
+    let best = 1;
+    for (const [i, site] of s.sites.entries()) {
+      if (site.kind !== "Verger" || site.stock < 0 || site.built <= 0) continue;
+      const scale = (0.7 + ((i * 37) % 31) * 0.014) * site.built;
+      center
+        .set(site.x, height(s.seed, site.x, site.z) + 0.95 * scale, site.z)
+        .project(camera);
+      const dx =
+          (((center.x + 1) * innerWidth) / 2 - x) / Math.max(14, scale * px),
+        dy =
+          (((1 - center.y) * innerHeight) / 2 - y) /
+          Math.max(12, 0.62 * scale * px);
+      const score = Math.hypot(dx, dy);
+      if (score < best) {
+        best = score;
+        nearest = site;
+      }
+    }
+    return nearest;
+  }
   window.addEventListener("keydown", (e) => {
     if (
       document.querySelector(
@@ -315,7 +341,11 @@ export function view(
     snowCover(snow);
     update(world, clock, day < 0.49, paused ? 0 : dt, snow);
     drawThreats(run, clock, snow);
-    fx.draw(paused ? 0 : dt);
+    fx.draw(
+      paused ? 0 : dt,
+      !title && !fixed ? world : undefined,
+      size / innerHeight,
+    );
     shadowTimer -= dt;
     if (shadowTimer <= 0) {
       renderer.shadowMap.needsUpdate = true;

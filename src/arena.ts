@@ -4,14 +4,26 @@ import {
   winterAction,
   winterTick,
   winterScore,
+  winterRecord,
+  nextRefugeArrival,
+  refugeConvoy,
+  refugeRules,
+  REFUGE_TARGET,
+  REFUGE_WOOD,
   type Winter,
+  type WinterScenario,
 } from "./winter";
 import "./arena.css";
 import {
   begin,
+  beginMirrors,
   choose,
   counters,
   meteorCost,
+  mirrorAward,
+  mirrorLink,
+  mirrorRemaining,
+  MIRROR_TARGET,
   relics,
   slots,
   step,
@@ -27,6 +39,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const colors = ["#73e1ff", "#89ffc2", "#f4acff", "#ffbf71"];
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const today = () => Math.floor(Date.now() / 86400000);
+const convoyRoad = { x: 2.8, z: 7.6 };
 type Profile = {
   record: number;
   hard: number;
@@ -36,6 +49,8 @@ type Profile = {
   dawns: number;
   medals: number;
   winter: number;
+  refuge: number;
+  mirrors: number;
 };
 const key = "little-god-trials-v1";
 function read(): Profile {
@@ -48,6 +63,8 @@ function read(): Profile {
     dawns: 0,
     medals: 0,
     winter: 0,
+    refuge: 0,
+    mirrors: 0,
   };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "{}");
@@ -77,11 +94,21 @@ export function arena(
     spell = -1,
     acc = 0,
     feedback = "",
-    until = 0;
+    until = 0,
+    villageControl: HTMLElement | null = null;
   const profile = read(),
     panel = $("curtain"),
     card = $("card"),
+    controls = [$("meters"), $("rifts"), $("deck")],
     markers = new Map<number, HTMLButtonElement>();
+  function showCurtain(open: boolean) {
+    for (const group of controls) group.inert = open;
+    panel.hidden = !open;
+  }
+  function returnToPlay() {
+    showCurtain(false);
+    $("halt").focus({ preventScroll: true });
+  }
   function crown() {
     const unlocked = profile.medals === 7;
     s.crowned = unlocked;
@@ -120,8 +147,12 @@ export function arena(
     actions: [string, () => void][],
     row = false,
   ) {
-    panel.hidden = false;
+    showCurtain(true);
     card.replaceChildren();
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", "arena-menu-title");
+    card.setAttribute("aria-describedby", "arena-menu-summary");
     card.classList.toggle("row", row);
     card.classList.toggle("lobby", actions.length >= 5);
     const caption = document.createElement("small"),
@@ -129,7 +160,10 @@ export function arena(
       body = document.createElement("p"),
       choices = document.createElement("div");
     caption.textContent = label;
+    h.id = "arena-menu-title";
+    h.tabIndex = -1;
     h.textContent = title;
+    body.id = "arena-menu-summary";
     body.textContent = description;
     card.append(caption, h, body, choices);
     for (const [text, fn] of actions) {
@@ -138,7 +172,24 @@ export function arena(
       button.onclick = fn;
       choices.append(button);
     }
+    card.onkeydown = (event) => {
+      if (event.key !== "Tab") return;
+      const first = choices.querySelector<HTMLButtonElement>(
+        "button:first-child",
+      );
+      const last = choices.querySelector<HTMLButtonElement>("button:last-child");
+      const focused = document.activeElement;
+      if (!first || !last) return;
+      const wrap = event.shiftKey
+        ? focused === first || focused === h
+        : focused === last;
+      if (wrap) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
     card.scrollTop = 0;
+    h.focus({ preventScroll: true });
   }
   function clearMarkers() {
     markers.clear();
@@ -149,12 +200,22 @@ export function arena(
     run = undefined;
     world = undefined;
     clearMarkers();
+    showCurtain(false);
     $("arena").hidden = true;
     $("main").hidden = false;
     game.fx.clear();
     returnHome();
+    (villageControl ?? $("trials")).focus({ preventScroll: true });
+    villageControl = null;
   }
   function enter() {
+    const active = document.activeElement;
+    if (
+      $("arena").hidden &&
+      active instanceof HTMLElement &&
+      $("main").contains(active)
+    )
+      villageControl = active;
     resetWinter();
     run = undefined;
     world = undefined;
@@ -200,7 +261,23 @@ export function arena(
         "\n\nTu joues sur une copie de ton village : ses réserves de bois t’aident au départ. En cas de victoire, garde une Aube pour secourir ton vrai village (3 en réserve maximum).",
       [
         ["Entrer dans l’hiver", () => beginWinter(randomSeed())],
+        [
+          "Refuge du col · " + profile.refuge + " pts",
+          () => previewRefuge(() => previewWinter(back, backLabel)),
+        ],
         [backLabel, back],
+      ],
+    );
+  }
+  function previewRefuge(back: () => void) {
+    menu(
+      "SURVIE ET RAVITAILLEMENT · 90 SECONDES",
+      "Le Refuge du col",
+      refugeRules +
+        "\n\nL’épreuve utilise une copie de ton village. Les livraisons ne touchent pas ton stock réel. Une victoire rapporte une Aube, dans la limite de 3.",
+      [
+        ["Entrer au refuge", () => beginWinter(randomSeed(), "refuge")],
+        ["Retour au Grand Hiver", back],
       ],
     );
   }
@@ -221,6 +298,10 @@ export function arena(
     actions.push([
       "❄ Grand Hiver · " + profile.winter + " pts",
       () => previewWinter(lobby, "Retour aux défis"),
+    ]);
+    actions.push([
+      "Failles en miroir · " + profile.mirrors + " pts",
+      previewMirrors,
     ]);
     if (profile.dawns)
       actions.push([
@@ -255,49 +336,115 @@ export function arena(
     );
   }
   $("trials").onclick = lobby;
-  function start(seed: number, hard: boolean, daily: boolean) {
+  function previewMirrors() {
+    menu(
+      "NUIT DES FAILLES · CONTRES EN DUO",
+      "Failles en miroir",
+      "Attends les deux failles qui portent la même lettre : un seul contre brise leurs premiers sceaux et allume une rune du gardien. Réunis 6 des 9 paires pour ouvrir le verrou.\n\nSi le cercle est presque vide, ferme la faille seule pour sauver un cœur. Tu peux perdre trois paires et te rattraper.",
+      [
+        [
+          "Entrer dans les miroirs",
+          () => start(randomSeed(), false, false, true),
+        ],
+        ["Retour aux défis", lobby],
+      ],
+    );
+  }
+  function start(seed: number, hard: boolean, daily: boolean, mirrors = false) {
     clearMarkers();
     game.fx.clear();
-    run = begin(seed, hard, daily);
+    run = mirrors ? beginMirrors(seed) : begin(seed, hard, daily);
+    $("arena").setAttribute(
+      "aria-label",
+      mirrors ? "Failles en miroir" : "La Nuit des failles",
+    );
     world = structuredClone(s);
     world.event = Number.MAX_SAFE_INTEGER;
     spell = -1;
     acc = 0;
     until = 0;
-    panel.hidden = true;
+    returnToPlay();
     sync(run);
     tone(175);
   }
   function pause() {
     if (frost && frost.phase === "play" && panel.hidden) {
-      menu("LE GRAND HIVER", "Temps suspendu", winterRules, [
+      menu(
+        frost.refuge ? "LE REFUGE DU COL" : "LE GRAND HIVER",
+        "Temps suspendu",
+        frost.refuge
+          ? frost.refuge.length +
+              "/" +
+              REFUGE_TARGET +
+              " livraisons. " +
+              refugeRules
+          : winterRules,
         [
-          "Reprendre",
-          () => {
-            panel.hidden = true;
-          },
+          ["Reprendre", returnToPlay],
+          ["Quitter ce défi", lobby],
         ],
-        ["Quitter ce défi", lobby],
-      ]);
+      );
       return;
     }
     if (!run || run.phase !== "play" || !panel.hidden) return;
     menu(
       "VAGUE " + run.wave + " / 3",
       "Temps suspendu",
-      "Touche les étoiles dorées pour regagner 25 énergie. La météorite ferme les failles ordinaires, mais brise ta série. Un mauvais contre coûte 1,5 s et 5 énergie.",
+      run.mirrors
+        ? run.mirrors.echoes +
+            "/" +
+            MIRROR_TARGET +
+            " échos · " +
+            mirrorRemaining(run) +
+            " paires encore possibles.\nUn contre sur une paire prête allume une rune. Fermer tôt sauve le village mais perd l’écho. Une météorite dissipe aussi le lien."
+        : "Touche les étoiles dorées pour regagner 25 énergie. La météorite ferme les failles ordinaires, mais brise ta série. Un mauvais contre coûte 1,5 s et 5 énergie.",
       [
-        [
-          "Reprendre",
-          () => {
-            panel.hidden = true;
-          },
-        ],
+        ["Reprendre", returnToPlay],
         ["Quitter ce défi", lobby],
       ],
     );
   }
   $("halt").onclick = pause;
+  function settleMirrors(t: Trial) {
+    const echoes = t.mirrors!;
+    const win = t.phase === "won";
+    const higher = win && t.score > profile.mirrors;
+    const earnedDawn = win && profile.dawns < 3;
+    const stored =
+      !win || write(Object.assign(profile, mirrorAward(t, profile)));
+    tone(win ? 880 : 110, 0.9);
+    menu(
+      higher
+        ? "✦ NOUVEAU RECORD · MIROIRS"
+        : profile.mirrors
+          ? "RECORD MIROIRS · " + profile.mirrors
+          : "RECORD À VALIDER EN GAGNANT",
+      win
+        ? "Le gardien des miroirs tombe"
+        : echoes.locked
+          ? "Le verrou tient encore"
+          : "La nuit l’emporte",
+      t.score +
+        " points · " +
+        echoes.echoes +
+        "/" +
+        MIRROR_TARGET +
+        " échos.\n" +
+        (win
+          ? earnedDawn
+            ? "Aube gagnée. Utilise-la dans les Chroniques."
+            : "Réserve d’Aubes pleine."
+          : echoes.locked
+            ? "Réunis davantage de paires avant le dernier gardien. Tu peux rejouer exactement cette nuit."
+            : "Attends les failles jumelles quand tu as le temps ; referme les autres en urgence.") +
+        (stored ? "" : "\nStockage local indisponible."),
+      [
+        ["Rejouer les mêmes miroirs", () => start(t.seed, false, false, true)],
+        ["Autres défis et récompenses", lobby],
+        ["Retour à l’île", leave],
+      ],
+    );
+  }
   function settle(t: Trial) {
     if (t.phase === "play") return;
     spell = -1;
@@ -312,7 +459,7 @@ export function arena(
           relics[i].join("\n"),
           () => {
             choose(t, i);
-            panel.hidden = true;
+            returnToPlay();
             acc = 0;
             sync(t);
           },
@@ -321,6 +468,7 @@ export function arena(
       );
       return;
     }
+    if (t.mirrors) return settleMirrors(t);
     const win = t.phase === "won";
     if (t.daily && profile.day !== t.seed) {
       profile.day = t.seed;
@@ -374,6 +522,9 @@ export function arena(
     const r = t.rifts.find((r) => r.id === id);
     const p = spell;
     const source = r?.slot;
+    const link = r && mirrorLink(t, r);
+    const previousEchoes = t.mirrors?.echoes;
+    const focused = !!t.mirrors && markers.get(id) === document.activeElement;
     const result = strike(t, id, p);
     switch (result) {
       case "idle":
@@ -396,10 +547,51 @@ export function arena(
         tone(370 + Math.min(t.combo, 12) * 52);
         spell = -1;
         until = 0;
+        if (link?.twin && t.mirrors?.echoes !== previousEchoes) {
+          game.fx.burst(p, slots[link.twin.slot]);
+          feedbackFor(
+            "Écho réuni · " +
+              t.mirrors!.echoes +
+              "/" +
+              MIRROR_TARGET +
+              " runes",
+          );
+        } else if (p !== 5 && link?.state === "pending") {
+          feedbackFor("Sceau brisé seul · Cette paire ne donnera plus d’écho");
+        }
         break;
     }
     sync(t);
+    if (focused && t.phase === "play" && !markers.has(id)) {
+      spells[[...counters, 5].indexOf(p)]?.focus({ preventScroll: true });
+    }
     settle(t);
+  }
+  const linkName = (group: number) => String.fromCharCode(65 + group);
+  function mirrorAdvice(t: Trial) {
+    if (!t.mirrors || t.rifts.some((r) => r.boss)) return;
+    if (spell === 5) return "Météorite · Sauve les cœurs, dissipe les échos";
+    if (t.mirrors.echoes >= MIRROR_TARGET)
+      return "Verrou ouvert · Ferme les failles restantes";
+    const remaining = mirrorRemaining(t);
+    if (t.mirrors.echoes + remaining < MIRROR_TARGET)
+      return "Plus assez de paires · Tu pourras rejouer cette nuit";
+    const pending = t.rifts.find((r) => mirrorLink(t, r)?.state === "pending");
+    if (pending && pending.life <= 24)
+      return "Cercle presque vide · Ferme la faille seule";
+    const ready = t.rifts.find((r) => mirrorLink(t, r)?.state === "ready");
+    if (ready)
+      return "Miroir " + linkName(ready.mirror!) + " · Un contre pour les deux premiers sceaux";
+    if (pending)
+      return "Miroir " + linkName(pending.mirror!) + " · Attends sa sœur";
+    return (
+      remaining +
+      " paires encore possibles · " +
+      t.mirrors.echoes +
+      "/" +
+      MIRROR_TARGET +
+      " échos"
+    );
   }
   function sync(t: Trial) {
     const boss = t.rifts.find((r) => r.boss);
@@ -408,26 +600,33 @@ export function arena(
       : "Vague " + t.wave + "/3";
     $("hearts").textContent = "♥".repeat(t.hearts);
     $("score").textContent =
-      t.score + " pts" + (t.combo > 1 ? " · ×" + t.combo : "");
+      t.score +
+      " pts" +
+      (t.mirrors
+        ? " · Échos " + t.mirrors.echoes + "/" + MIRROR_TARGET
+        : t.combo > 1
+          ? " · ×" + t.combo
+          : "");
     $("mana").textContent = "ϟ " + Math.floor(t.energy) + " / 100";
     $("mana").style.setProperty("--charge", t.energy + "%");
     $("advice").textContent =
       performance.now() < until
         ? feedback
-        : spell === 5
-          ? "Toutes les failles · 1 sceau du gardien"
-          : spell >= 0
-            ? "Touche la faille · " + powers[spell]
-            : boss
-              ? "Brise les sceaux avant le dernier coup !"
-              : t.orb >= 0
-                ? "Touche l’étoile pour gagner 25 énergie"
-                : t.wave === 1
-                  ? "Choisis le même symbole puis touche la faille"
-                  : "Série · " +
-                    t.combo +
-                    "   ✦   Failles restantes · " +
-                    (t.remaining + t.rifts.length);
+        : (mirrorAdvice(t) ??
+          (spell === 5
+            ? "Toutes les failles · 1 sceau du gardien"
+            : spell >= 0
+              ? "Touche la faille · " + powers[spell]
+              : boss
+                ? "Brise les sceaux avant le dernier coup !"
+                : t.orb >= 0
+                  ? "Touche l’étoile pour gagner 25 énergie"
+                  : t.wave === 1
+                    ? "Choisis le même symbole puis touche la faille"
+                    : "Série · " +
+                      t.combo +
+                      "   ✦   Failles restantes · " +
+                      (t.remaining + t.rifts.length)));
     spells.forEach((b, n) => {
       const cost = n === 3 ? meteorCost(t) : 15;
       b.classList.toggle("picked", spell === [0, 6, 4, 5][n]);
@@ -446,6 +645,7 @@ export function arena(
       percent: number,
       boss: boolean,
       remaining: number,
+      link?: ReturnType<typeof mirrorLink>,
     ) {
       let b = markers.get(id);
       if (!b) {
@@ -471,6 +671,36 @@ export function arena(
             : icon(counters[n]) +
               (remaining > 1 ? "<b>" + remaining + "</b>" : "");
       }
+      if (t.mirrors && id >= 0) {
+        const label =
+          (boss ? "Gardien" : threats[n]) +
+          " · " +
+          powers[counters[n]] +
+          (link
+            ? " · Miroir " +
+              linkName(link.group) +
+              " · " +
+              (link.state === "ready" ? "écho prêt" : "sœur en approche")
+            : "");
+        if (b.getAttribute("aria-label") !== label)
+          b.setAttribute("aria-label", label);
+        let token = b.querySelector(".mirror-token");
+        if (link) {
+          b.dataset.mirror = link.state;
+          if (!token) {
+            token = document.createElement("span");
+            token.className = "mirror-token";
+            token.setAttribute("aria-hidden", "true");
+            b.append(token);
+          }
+          const letter =
+            linkName(link.group) + (link.state === "ready" ? " ↔" : " ·");
+          if (token.textContent !== letter) token.textContent = letter;
+        } else {
+          delete b.dataset.mirror;
+          token?.remove();
+        }
+      }
       b.style.setProperty("--life", percent * 360 + "deg");
       b.classList.toggle("urgent", percent < 0.27);
     }
@@ -482,25 +712,31 @@ export function arena(
         r.life / r.max,
         r.boss,
         r.sequence.length,
+        mirrorLink(t, r),
       );
     if (t.orb >= 0) mark(-1, t.orb, 0, t.orbTime / 48, false, 1);
   }
   function resetWinter() {
     frost = undefined;
     $("arena").classList.remove("frost");
+    $("arena").setAttribute("aria-label", "La Nuit des failles");
     spells.forEach((b, n) => {
       b.querySelector("span")!.textContent = powers[[...counters, 5][n]];
       b.setAttribute("aria-label", b.querySelector("span")!.textContent!);
     });
   }
-  function beginWinter(seed: number) {
-    frost = winter(s, seed);
+  function beginWinter(seed: number, scenario: WinterScenario = "classic") {
+    frost = winter(s, seed, scenario);
     clearMarkers();
     game.fx.clear();
     acc = 0;
     until = 0;
-    panel.hidden = true;
+    returnToPlay();
     $("arena").classList.add("frost");
+    $("arena").setAttribute(
+      "aria-label",
+      frost.refuge ? "Le Refuge du col" : "Le Grand Hiver",
+    );
     ["Attiser", "Pare-feu"].forEach((name, n) => {
       const b = spells[n];
       b.setAttribute("aria-label", name);
@@ -525,14 +761,21 @@ export function arena(
     } else {
       tone(action === "feed" ? 235 : 680);
       if (action === "snow" && target) game.fx.burst(0, target);
-      until = 0;
+      if (action === "deliver")
+        feedbackFor("Convoi ravitaillé · −" + REFUGE_WOOD + " bois");
+      else until = 0;
     }
     frostHud(frost);
   }
   function frostHud(w: Winter) {
+    const convoy = refugeConvoy(w);
+    const next = w.refuge && nextRefugeArrival(w);
     $("wave").textContent = Math.ceil((900 - w.t) / 10) + " s";
     $("hearts").textContent = "♥".repeat(w.hearts);
-    $("score").textContent = w.wood + " bois";
+    $("score").textContent =
+      w.wood +
+      " bois" +
+      (w.refuge ? " · Refuge " + w.refuge.length + "/" + REFUGE_TARGET : "");
     $("mana").textContent = "Chaleur · " + Math.ceil(w.heat) + " %";
     $("mana").style.setProperty("--charge", w.heat + "%");
     $("advice").textContent = w.fire
@@ -541,14 +784,24 @@ export function arena(
         ? feedback
         : w.heat < 30
           ? "Vite, attise le foyer !"
-          : w.guard
-            ? "Pare-feu prêt · Coupe du bois (+9)"
-            : w.t > 600
-              ? "Blizzard · Garde le foyer allumé"
-              : "Touche un arbre marqué · +9 bois, −5 chaleur";
+          : convoy
+            ? "Convoi · " +
+              REFUGE_WOOD +
+              " bois · départ dans " +
+              Math.ceil((convoy.departure - w.t) / 10) +
+              " s"
+            : w.refuge && w.refuge.length >= REFUGE_TARGET
+              ? "Refuge ravitaillé · Tiens jusqu’au dégel"
+              : next !== undefined && next - w.t <= 80
+                ? "Prochain convoi dans " + Math.ceil((next - w.t) / 10) + " s"
+                : w.guard
+                  ? "Pare-feu prêt · Coupe du bois (+9)"
+                  : w.t > 600
+                    ? "Blizzard · Garde le foyer allumé"
+                    : "Touche un arbre marqué · +9 bois, −5 chaleur";
     spells[0].className = w.wood < 12 ? "spent" : "";
     spells[1].className = w.guard ? "picked" : w.wood < 9 ? "spent" : "";
-    for (const [id, target] of [w.tree, w.fire].entries()) {
+    for (const [id, target] of [w.tree, w.fire, convoy].entries()) {
       let b = markers.get(id);
       if (!target) {
         b?.remove();
@@ -557,15 +810,31 @@ export function arena(
       }
       if (!b) {
         b = document.createElement("button");
-        b.className = id ? "fire urgent" : "wood";
-        b.textContent = id ? "♨" : "+9";
-        b.setAttribute("aria-label", id ? "Éteindre" : "Couper");
-        b.style.setProperty("--ink", id ? "#ff8853" : "#abe979");
-        b.onclick = () => stoke(id ? "snow" : "chop");
+        b.className = id === 2 ? "refuge-convoy" : id ? "fire urgent" : "wood";
+        b.textContent = id === 2 ? "−" + REFUGE_WOOD : id ? "♨" : "+9";
+        b.setAttribute(
+          "aria-label",
+          id === 2
+            ? "Livrer " + REFUGE_WOOD + " bois au refuge"
+            : id
+              ? "Éteindre"
+              : "Couper",
+        );
+        b.style.setProperty(
+          "--ink",
+          id === 2 ? "#ffd965" : id ? "#ff8853" : "#abe979",
+        );
+        b.onclick = () => stoke(id === 2 ? "deliver" : id ? "snow" : "chop");
         markers.set(id, b);
         $("rifts").append(b);
       }
-      b.style.setProperty("--life", (id ? target.fire / 94 : 1) * 360 + "deg");
+      const life =
+        id === 2 && convoy
+          ? (convoy.departure - w.t) / 130
+          : id === 1 && w.fire
+            ? w.fire.fire / 94
+            : 1;
+      b.style.setProperty("--life", life * 360 + "deg");
     }
   }
   function frostFrame(w: Winter, dt: number, stopped: boolean) {
@@ -586,19 +855,29 @@ export function arena(
             profile.dawns = Math.min(3, profile.dawns + 1);
           }
           const score = winterScore(w);
-          profile.winter = Math.max(profile.winter, score);
+          const category = w.refuge ? "refuge" : "winter";
+          profile[category] = winterRecord(w, profile[category]);
           const stored = write(profile);
           menu(
-            "RECORD · " + profile.winter,
+            w.refuge && !profile.refuge
+              ? "RECORD À VALIDER EN GAGNANT"
+              : "RECORD · " + profile[category],
             win
-              ? "Le dégel"
-              : w.hearts
-                ? "Le foyer s’est éteint"
-                : "Le feu a gagné",
+              ? w.refuge
+                ? "Le refuge tiendra"
+                : "Le dégel"
+              : !w.hearts
+                ? "Le feu a gagné"
+                : !w.heat
+                  ? "Le foyer s’est éteint"
+                  : "Le refuge manque de bois",
             score +
-              " points · " +
+              (w.refuge && !win ? " points · hors record · " : " points · ") +
               w.saved +
               " incendies évités" +
+              (w.refuge
+                ? " · " + w.refuge.length + "/" + REFUGE_TARGET + " livraisons"
+                : "") +
               (earnedDawn && stored
                 ? " · Aube gagnée : à utiliser dans les Chroniques du village"
                 : win && stored
@@ -606,7 +885,10 @@ export function arena(
                   : "") +
               (stored ? "" : " · Stockage indisponible"),
             [
-              ["Rejouer cet hiver", () => beginWinter(w.seed)],
+              [
+                w.refuge ? "Rejouer le même refuge" : "Rejouer cet hiver",
+                () => beginWinter(w.seed, w.refuge ? "refuge" : "classic"),
+              ],
               ["Autres défis et récompenses", lobby],
               ["Retour à l’île", leave],
             ],
@@ -616,7 +898,7 @@ export function arena(
     }
     game.render(dt, false, stopped, false, undefined, w.world, true);
     for (const [id, b] of markers) {
-      const site = id ? w.fire : w.tree;
+      const site = id === 2 ? convoyRoad : id ? w.fire : w.tree;
       if (!site) continue;
       const [x, y] = game.project(site);
       b.style.left = Math.max(26, Math.min(innerWidth - 26, x)) + "px";

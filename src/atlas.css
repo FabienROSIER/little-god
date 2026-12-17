@@ -136,6 +136,24 @@
   background: #ffe095;
   border-color: white;
 }
+#pins button.islet[data-eta]::after {
+  content: attr(data-eta);
+  position: absolute;
+  inset-block-start: calc(100% + 2px);
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  background: #093644;
+  color: #d3fff2;
+  border: 1px solid #6bcaaf;
+  border-radius: 9px;
+  padding: 2px 6px;
+  font:
+    650 11px/1.05 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
 #pins button:before {
   content: "";
   position: absolute;
@@ -176,7 +194,11 @@ main #archipel.danger {
     min-height: 23px;
     font-size: 11px;
     padding: 3px 6px;
-    translate: -50% 49%;
+    translate: -50% 16%;
+    white-space: nowrap;
+  }
+  #pins button.islet::before {
+    inset: -25px -4px -3px;
   }
   #atlas #bar button {
     font-size: 12px;
@@ -266,9 +288,6 @@ main #archipel.danger {
     top: 36%;
     width: max-content;
     max-width: 90vw;
-  }
-  #pins button.islet {
-    translate: -50% 75%;
   }
 }
 @media (min-width: 551px) {

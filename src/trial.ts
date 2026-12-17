@@ -19,6 +19,19 @@ export const slots: Point[] = [
   { x: 0, z: 3 },
   { x: 5.5, z: 3 },
 ];
+export const MIRROR_TARGET = 6;
+// Wave 1 introduces adjacent twins. The later waves interleave two links.
+const mirrorPairs = [
+  [0, 1],
+  [2, 3],
+  [5, 7],
+  [6, 8],
+  [9, 10],
+  [12, 14],
+  [13, 15],
+  [16, 18],
+  [17, 19],
+];
 export type Rift = {
   id: number;
   slot: number;
@@ -26,6 +39,7 @@ export type Rift = {
   life: number;
   max: number;
   boss: boolean;
+  mirror?: number;
 };
 export type Trial = {
   seed: number;
@@ -48,8 +62,20 @@ export type Trial = {
   orbTime: number;
   gifts: number[];
   offers: number[];
+  mirrors?: { echoes: number; used: number; sigils: number[]; locked: boolean };
 };
 export function begin(seed: number, hard = false, daily = false): Trial {
+  return openTrial(seed, hard, daily, false);
+}
+export function beginMirrors(seed: number): Trial {
+  return openTrial(seed, false, false, true);
+}
+function openTrial(
+  seed: number,
+  hard: boolean,
+  daily: boolean,
+  mirrors: boolean,
+): Trial {
   const t: Trial = {
     seed,
     rng: seed,
@@ -72,12 +98,50 @@ export function begin(seed: number, hard = false, daily = false): Trial {
     gifts: [],
     offers: [],
   };
+  if (mirrors) t.mirrors = { echoes: 0, used: 0, sigils: [], locked: false };
   spawn(t);
   return t;
+}
+export function mirrorRemaining(t: Trial) {
+  const state = t.mirrors;
+  if (!state) return 0;
+  return mirrorPairs.reduce(
+    (count, _, i) => count + (state.used & (1 << i) ? 0 : 1),
+    0,
+  );
+}
+export function mirrorLink(t: Trial, r: Rift) {
+  const group = r.mirror;
+  if (!t.mirrors || group === undefined || t.mirrors.used & (1 << group))
+    return;
+  const twin = t.rifts.find((v) => v !== r && v.mirror === group);
+  return twin
+    ? { group, state: "ready" as const, twin }
+    : { group, state: "pending" as const, twin: undefined };
+}
+function breakLink(t: Trial, r: Rift) {
+  if (t.mirrors && r.mirror !== undefined) t.mirrors.used |= 1 << r.mirror;
+}
+export function mirrorAward<
+  T extends { mirrors: number; wins: number; dawns: number },
+>(t: Trial, profile: T): T {
+  return t.mirrors && t.phase === "won"
+    ? {
+        ...profile,
+        mirrors: Math.max(profile.mirrors, t.score),
+        wins: profile.wins + 1,
+        dawns: Math.min(3, profile.dawns + 1),
+      }
+    : profile;
 }
 const roll = (t: Trial, n: number) => Math.floor(random(t) * n);
 function spawn(t: Trial) {
   const boss = t.wave === 3 && t.remaining === 1;
+  if (boss && t.mirrors && t.mirrors.echoes < MIRROR_TARGET) {
+    t.mirrors.locked = true;
+    t.phase = "lost";
+    return;
+  }
   const free = slots
     .map((_, i) => i)
     .filter((i) => i !== t.orb && !t.rifts.some((r) => r.slot === i));
@@ -97,7 +161,19 @@ function spawn(t: Trial) {
     (boss ? 155 : 110 - t.wave * 12 + 20 * (count - 1)) +
     (t.gifts.includes(0) ? 20 : 0) -
     (t.hard ? 21 : 0);
-  t.rifts.push({ id: t.serial++, slot, sequence, life, max: life, boss });
+  const r: Rift = { id: t.serial++, slot, sequence, life, max: life, boss };
+  if (t.mirrors && !boss) {
+    const group = mirrorPairs.findIndex((ids) => ids.includes(r.id));
+    if (group >= 0) {
+      r.mirror = group;
+      if (mirrorPairs[group][0] === r.id) t.mirrors.sigils[group] = sequence[0];
+      else {
+        sequence[0] = t.mirrors.sigils[group];
+        if (sequence[1] === sequence[0]) sequence[1] = (sequence[0] + 1) % 3;
+      }
+    }
+  }
+  t.rifts.push(r);
   t.remaining--;
   t.spawn = [0, 48, 32, 23][t.wave] - (t.hard ? 7 : 0);
 }
@@ -132,6 +208,7 @@ export function step(t: Trial, onBreach: (r: Rift) => void) {
   for (const r of [...t.rifts]) {
     if (--r.life > 0) continue;
     onBreach(r);
+    breakLink(t, r);
     t.rifts.splice(t.rifts.indexOf(r), 1);
     t.combo = 0;
     t.hearts = r.boss ? 0 : t.hearts - 1;
@@ -146,6 +223,24 @@ export function step(t: Trial, onBreach: (r: Rift) => void) {
     if (t.wave !== 3 || t.remaining !== 1 || !t.rifts.length) spawn(t);
   }
   finishWave(t);
+}
+function correctSeal(t: Trial, r: Rift) {
+  t.hits++;
+  t.combo++;
+  t.best = Math.max(t.best, t.combo);
+  t.score += Math.round(
+    (80 + Math.round((40 * r.life) / r.max) + 10 * Math.min(10, t.combo - 1)) *
+      (t.gifts.includes(4) ? 1.5 : 1),
+  );
+  r.sequence.shift();
+  if (t.gifts.includes(5) && t.hits % 3 === 0)
+    t.energy = Math.min(100, t.energy + 20);
+  if (t.hits % 4 === 0 && t.orb < 0 && !r.boss) {
+    t.orb = (r.slot + 2) % slots.length;
+    while (t.rifts.some((v) => v.slot === t.orb))
+      t.orb = (t.orb + 1) % slots.length;
+    t.orbTime = 48;
+  }
 }
 export function strike(t: Trial, id: number, power: number) {
   if (t.phase !== "play") return "idle";
@@ -162,6 +257,7 @@ export function strike(t: Trial, id: number, power: number) {
     t.energy -= meteorCost(t);
     // The guardian resists the area attack.
     t.score += 50 * t.rifts.filter((v) => !v.boss).length;
+    for (const v of t.rifts) if (!v.boss) breakLink(t, v);
     t.rifts = t.rifts.filter((v) => v.boss);
     if (r.boss) r.sequence.shift();
     t.combo = 0;
@@ -174,24 +270,14 @@ export function strike(t: Trial, id: number, power: number) {
       t.energy -= 5;
       return "wrong";
     }
+    const twin = mirrorLink(t, r)?.twin;
+    breakLink(t, r);
     t.energy -= 15;
-    t.hits++;
-    t.combo++;
-    t.best = Math.max(t.best, t.combo);
-    t.score += Math.round(
-      (80 +
-        Math.round((40 * r.life) / r.max) +
-        10 * Math.min(10, t.combo - 1)) *
-        (t.gifts.includes(4) ? 1.5 : 1),
-    );
-    r.sequence.shift();
-    if (t.gifts.includes(5) && t.hits % 3 === 0)
-      t.energy = Math.min(100, t.energy + 20);
-    if (t.hits % 4 === 0 && t.orb < 0 && !r.boss) {
-      t.orb = (r.slot + 2) % slots.length;
-      while (t.rifts.some((v) => v.slot === t.orb))
-        t.orb = (t.orb + 1) % slots.length;
-      t.orbTime = 48;
+    correctSeal(t, r);
+    if (t.mirrors && twin) {
+      t.mirrors.echoes++;
+      correctSeal(t, twin);
+      if (!twin.sequence.length) t.rifts = t.rifts.filter((v) => v !== twin);
     }
   }
   if (r.boss && r.sequence.length)

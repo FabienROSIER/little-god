@@ -16,6 +16,8 @@ import {
   BUILD_MATERIALS,
   activeHarvestPriority,
   prioritizeHarvest,
+  canChooseVillagePlan,
+  chooseVillagePlan,
   windPlan,
   type HarvestMaterial,
   type Site,
@@ -46,7 +48,7 @@ function say(text: string) {
 function persist() {
   if (!title && !save(s)) say("Sauvegarde locale indisponible");
 }
-function tap(q: Point, pick?: Person | Site) {
+function tap(q: Point, pick?: Person | Site, inspectOnly?: Site) {
   if (!title && el("main").hidden) {
     el("main").hidden = false;
     return;
@@ -94,6 +96,7 @@ function tap(q: Point, pick?: Person | Site) {
   } else {
     focus =
       pick ??
+      inspectOnly ??
       [...s.people, ...s.sites.filter((v) => v.stock >= 0)]
         .filter((v) => dist(q, v) < ("name" in v ? 0.94 : 1.55))
         .sort((a, b) => dist(a, q) - dist(b, q))[0];
@@ -120,7 +123,9 @@ function castAt(spell: number, point: Point) {
   hud();
 }
 const game = view(s, document.querySelector("canvas")!, tap);
-game.fx.ready.then(() => (document.body.dataset.physics = "ready"));
+void game.fx.ready.then((physics) => {
+  document.body.dataset.physics = physics ? "ready" : "fallback";
+});
 function burst(i: number, q: Point) {
   game.fx.burst(i, q);
   tone([690, 550, 830, 1046, 118, 65, 215][i], i >= 4 ? 1.4 : 0.6, 0.23);
@@ -152,6 +157,7 @@ el("#new").onclick = () => {
   ]);
 };
 type ModalAction = [label: string, run: () => void, disabled?: boolean];
+type ModalLead = { text: string; action: ModalAction };
 let ignoreOpeningTap = false;
 dialog.addEventListener(
   "pointerdown",
@@ -184,6 +190,7 @@ function modal(
   body: string,
   actions: ModalAction[] = [],
   openedOnPointerUp = false,
+  lead?: ModalLead,
 ) {
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;
@@ -197,13 +204,19 @@ function modal(
   if (openedOnPointerUp)
     dialog.setAttribute("aria-describedby", description.id);
   else dialog.removeAttribute("aria-describedby");
-  for (const [text, fn, disabled] of actions) {
+  const actionButton = ([text, fn, disabled]: ModalAction) => {
     const b = document.createElement("button");
     b.textContent = text;
     b.disabled = disabled ?? false;
     b.onclick = fn;
-    article.append(b);
+    return b;
+  };
+  if (lead) {
+    const introduction = document.createElement("p");
+    introduction.textContent = lead.text;
+    article.prepend(introduction, actionButton(lead.action));
   }
+  for (const action of actions) article.append(actionButton(action));
   const close = el("#close") as HTMLButtonElement;
   close.autofocus = openedOnPointerUp;
   dialog.showModal();
@@ -315,7 +328,7 @@ el("#journal").onclick = () => {
   const relief = wish?.i === 0;
   const dawns = trials.dawns();
   const actions: [string, () => void][] = [];
-  if (wish)
+  if (wish && !wish.pending)
     actions.push([
       "Choisir · " + powers[wish.i],
       () => {
@@ -337,11 +350,17 @@ el("#journal").onclick = () => {
     "Chroniques",
     [
       wish &&
-        "Prière · " +
-          wish.message +
-          " · " +
-          powers[wish.i] +
-          ((s.answeredAt ?? -150) + 150 <= s.t ? " (+8 ferveur)" : ""),
+        (wish.pending
+          ? "Prière · Bois planté. Attends le premier dépôt de bois au village pour gagner 8 points de ferveur."
+          : "Prière · " +
+            wish.message +
+            " · " +
+            powers[wish.i] +
+            (wish.i === 1
+              ? " (récompense à la livraison)"
+              : (s.answeredAt ?? -150) + 150 <= s.t
+                ? " (+8 ferveur)"
+                : "")),
       dawns
         ? "Aube · Éteint les feux, lève la sécheresse et ravitaille le village."
         : relief
@@ -357,9 +376,7 @@ el("#journal").onclick = () => {
 const completedHomes = () =>
   s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length;
 function openVillage() {
-  const builder = s.sites.find(
-    (b) => ["Maison", "Champ", "Sanctuaire"].includes(b.kind) && b.built < 1,
-  );
+  const builder = worksInProgress();
   const missing = [
     s.wood < 9 ? 9 - s.wood + " bois" : "",
     s.stone < 4 ? 4 - s.stone + " pierres" : "",
@@ -370,8 +387,10 @@ function openVillage() {
       ". La végétation fait pousser des arbres ; les habitants récoltent les pierres."
     : "Un chantier démarre quand les ressources et les besoins du village le permettent.";
   const wish = request(s);
+  const planAvailable = canChooseVillagePlan(s);
+  const harborFirst = s.harborFirst === true;
   const actions: [string, () => void][] = [];
-  if (wish)
+  if (wish && !wish.pending)
     actions.push([
       "Choisir · " + powers[wish.i],
       () => {
@@ -380,6 +399,28 @@ function openVillage() {
         buttons[wish.i].click();
       },
     ]);
+  const planChoice: ModalLead | undefined = planAvailable
+    ? {
+        text: harborFirst
+          ? "4e maison d’abord pour ouvrir le port. Le champ viendra après."
+          : "Champ d’abord pour les vivres. Tu peux avancer la 4e maison pour ouvrir le port plus tôt.",
+        action: [
+          harborFirst ? "Revenir au champ d’abord" : "4e maison d’abord",
+          () => {
+            dialog.close();
+            if (chooseVillagePlan(s, harborFirst ? "field" : "harbor")) {
+              say(
+                harborFirst
+                  ? "Champ d’abord"
+                  : "4e maison d’abord · Le champ viendra après",
+              );
+              persist();
+            }
+            hud();
+          },
+        ],
+      }
+    : undefined;
   if (s.tutorial < 3)
     actions.push([
       "Masquer les conseils",
@@ -443,6 +484,8 @@ function openVillage() {
       .filter(Boolean)
       .join("\n\n"),
     actions,
+    false,
+    planChoice,
   );
 }
 el("#village").onclick = openVillage;
@@ -582,7 +625,9 @@ const worksInProgress = () =>
     (site) =>
       ["Maison", "Champ", "Sanctuaire"].includes(site.kind) &&
       site.built < 1 &&
-      site.stock >= 0,
+      site.stock >= 0 &&
+      !site.fire &&
+      (site.ruinsUntil ?? 0) <= s.t,
   );
 const reserves = () =>
   "Bois " +
@@ -799,7 +844,8 @@ function openResource(index: number) {
         ? " Les grands miracles de l’archipel dépensent aussi de la ferveur."
         : "");
     const wish = request(s);
-    if (wish) castShortcut("Préparer le pouvoir de la prière", wish.i);
+    if (wish && !wish.pending)
+      castShortcut("Préparer le pouvoir de la prière", wish.i);
   }
   modal(labels[index], detail, actions);
 }
@@ -838,14 +884,21 @@ function hud() {
   );
 
   const village = el("#village");
-  village.textContent =
+  const goal =
     s.level < 5
       ? completedHomes() + "/" + (s.level + 2) + " maisons"
       : "✦ " + levels[s.level - 1] + " " + s.level;
-  village.setAttribute(
-    "aria-label",
-    "Village · niveau " + s.level + " · " + village.textContent,
-  );
+  const building = worksInProgress();
+  if (village.textContent !== goal) village.textContent = goal;
+  village.toggleAttribute("data-construction", !!building);
+  const villageLabel =
+    "Village · niveau " +
+    s.level +
+    " · " +
+    goal +
+    (building ? " · " + building.kind + " en chantier" : "");
+  if (village.getAttribute("aria-label") !== villageLabel)
+    village.setAttribute("aria-label", villageLabel);
   const values = [
     s.people.length,
     s.food,
@@ -880,22 +933,39 @@ function hud() {
   });
   const wish = request(s);
   const journal = el("#journal");
-  journal.classList.toggle("wish", !!wish);
+  journal.classList.toggle("wish", !!wish && !wish.pending);
   const countdown = wish?.target?.fire ?? s.dry;
-  journal.textContent = wish
-    ? "✦ " +
-      wish.message +
-      " · " +
-      powers[wish.i] +
-      (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
+  const journalLabel = wish
+    ? wish.pending
+      ? wish.message
+      : wish.i === 1
+        ? "✦ Faire pousser des arbres · " + shortPowers[wish.i]
+        : "✦ " +
+          wish.message +
+          " · " +
+          powers[wish.i] +
+          (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
     : "Chroniques";
-  journal.title = wish ? "Prière en cours" : "Chroniques · " + s.log[0];
+  if (journal.textContent !== journalLabel) journal.textContent = journalLabel;
+  journal.title = wish?.pending
+    ? "Prière · Attends le premier dépôt de bois"
+    : wish
+      ? "Prière en cours"
+      : "Chroniques · " + s.log[0];
   if (focus && ("name" in focus ? !s.people.includes(focus) : focus.stock < 0))
     focus = undefined;
   game.highlight(focus ?? wish?.target);
 
   el("#energy span").style.width = s.energy + "%";
   el("#energy b").textContent = "ϟ " + Math.floor(s.energy) + " / 100";
+  const villagePlanHint =
+    wish?.i !== 0 &&
+    wish?.i !== 2 &&
+    canChooseVillagePlan(s) &&
+    (s.level === 2 ||
+      s.sites.some((site) => site.kind === "Maison" && site.built < 1))
+      ? "Prochain chantier · Choisir ›"
+      : undefined;
   hint.textContent = !s.people.length
     ? "Repeupler l’île"
     : pause
@@ -904,7 +974,8 @@ function hud() {
         ? message
         : power >= 0
           ? powers[power] + " · " + guide[power] + "  ×"
-          : ([
+          : (villagePlanHint ??
+            [
               "Pouvoir : choisis une icône, puis touche l’île · Aide",
               "Touche un habitant ou une maison · Aide",
             ][s.tutorial] ??
@@ -920,7 +991,7 @@ function hud() {
     const locked = s.glory < unlock[i];
     b.className = locked ? "locked" : power === i ? "active" : "";
     b.setAttribute("aria-pressed", String(power === i));
-    b.classList.toggle("wanted", wish?.i === i && power < 0);
+    b.classList.toggle("wanted", wish?.i === i && !wish.pending && power < 0);
     b.classList.toggle("empty", !locked && s.energy < costs[i]);
     b.querySelector("small")!.textContent = locked
       ? "✦ " + unlock[i]
@@ -947,6 +1018,8 @@ document.onvisibilitychange = () => {
 };
 window.addEventListener("keydown", (e) => {
   if (title || dialog.open) return;
+  // Un bouton focusé garde son activation clavier native, même après un clic.
+  if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
   if (atlas.active()) {
     if (e.key === "Escape") el("#isle").click();
     if (e.code === "Space") {
@@ -971,8 +1044,6 @@ window.addEventListener("keydown", (e) => {
     focus = undefined;
     hud();
   } else if (e.code === "Space") {
-    if (e.target instanceof HTMLButtonElement && e.target.closest("#stats"))
-      return;
     e.preventDefault();
     el("#pause").click();
   } else if (+e.key >= 1 && +e.key <= 7) buttons[+e.key - 1].click();

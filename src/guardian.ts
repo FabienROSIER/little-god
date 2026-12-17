@@ -1,6 +1,6 @@
 import type { Scene } from "three";
 import { batch } from "./models";
-import { slots, type Trial } from "./trial";
+import { MIRROR_TARGET, slots, type Trial } from "./trial";
 import { height } from "./world";
 
 // Use a single pool for every apparition, including the final guardian.
@@ -132,6 +132,26 @@ export function apparitions(scene: Scene, seed: number) {
             );
         }
       }
+    if (run?.mirrors) {
+      // The visible lock stays at the village, not on camera or screen space.
+      for (let i = 0; i < MIRROR_TARGET; i++) {
+        const x = (i - 2.5) * 0.51,
+          z = 5.3 + Math.abs(i - 2.5) * 0.13;
+        const y = height(seed, x, z);
+        const lit = i < run.mirrors.echoes;
+        add("stone", 0x54456a, x, y + 0.14, z, 0.34, 0.23, 0.34, 0.78);
+        add(
+          "light",
+          lit ? 0xffd982 : 0x8e72b8,
+          x,
+          y + 0.4,
+          z,
+          0.17,
+          lit ? 0.52 : 0.2,
+          0.17,
+        );
+      }
+    }
     pool.flush();
   };
 }

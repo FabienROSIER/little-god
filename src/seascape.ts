@@ -1,10 +1,12 @@
 import * as T from "three";
 import { height } from "./world";
 import { batch } from "./models";
+import { boardingFigure } from "./boarding-figures";
 import { flags, resistance, hostile, type Realm, type Land } from "./realm";
 import { province } from "./province";
 import type { State } from "./sim";
 import { sunlight, lightCycle } from "./lighting";
+import { playerCrossing, voyageDashes } from "./voyage-guide";
 const TAU = Math.PI * 2;
 export function chart(
   renderer: T.WebGLRenderer,
@@ -62,7 +64,14 @@ export function chart(
     pos.set(horizontal(l), 0, l.z).project(camera);
     return [((1 + pos.x) * innerWidth) / 2, ((1 - pos.y) * innerHeight) / 2];
   }
-  function ship(x: number, z: number, yaw: number, c: number, size: number) {
+  function ship(
+    x: number,
+    z: number,
+    yaw: number,
+    c: number,
+    size: number,
+    wake: boolean,
+  ) {
     const y = size * (0.18 + Math.sin(t * 3 + x) * 0.035);
     put("stone", 0x663525, x, y, z, 0.77 * size, 0.52 * size, 1.86 * size, yaw);
     put(
@@ -107,6 +116,7 @@ export function chart(
       0.25 * size,
       0.08 * size,
     );
+    if (!wake) return;
     for (let j = 0; j < 4; j++)
       put(
         "light",
@@ -242,13 +252,32 @@ export function chart(
       const dx = horizontal(b) - horizontal(a),
         angle = Math.atan2(dx, b.z - a.z),
         d = Math.hypot(dx, b.z - a.z);
-      const offset = 4.12 + (d - 8.24) * p;
+      const coastClearance = 4.12,
+        offset = coastClearance + (d - coastClearance * 2) * p;
+      const guides =
+        !zoom && playerCrossing(f, r.time)
+          ? voyageDashes(coastClearance, d - coastClearance, p)
+          : [];
+      for (const dash of guides) {
+        put(
+          "light",
+          dash.passed ? 0xa9f3dc : 0x65bdae,
+          horizontal(a) + Math.sin(angle) * dash.offset,
+          0.07,
+          a.z + Math.cos(angle) * dash.offset,
+          Math.min(0.27, Math.max(0.12, 2 / scale)),
+          0.052,
+          dash.length,
+          angle,
+        );
+      }
       ship(
         horizontal(a) + Math.sin(angle) * offset,
         a.z + Math.cos(angle) * offset,
         angle,
         flags[f.god],
         zoom ? 0.52 : 1.18,
+        !guides.length,
       );
       if (hostile(f) && (!zoom || b.id === selected)) {
         const cx = horizontal(b),
@@ -326,21 +355,15 @@ export function chart(
               0.145 +
               0.035 * Math.sin(i + t * 10),
             c = flags[k === 1 ? f.god : b.owner] ?? 0xdddddd;
-          for (const leg of [-1, 1])
-            put(
-              "pole",
-              0x56352a,
-              u + 0.045 * leg,
-              y - 0.06,
-              v + leg * 0.034 * Math.cos(t * 10 + i),
-              0.075,
-              0.14,
-              0.08,
-            );
-          put("pole", c, u, y + 0.08, v, 0.21, 0.2, 0.2);
-          put("ball", 0xffbe86, u, y + 0.26, v, 0.21);
-          put("ball", 0x532c24, u, y + 0.32, v, 0.23, 0.14, 0.23);
-          put("box", c, u, y + 0.315, v, 0.23, 0.04, 0.235);
+          boardingFigure(
+            put,
+            u,
+            y,
+            v,
+            c,
+            0.034 * Math.cos(t * 10 + i),
+            k === 1,
+          );
           if (i < 2) {
             put("pole", 0x70412a, u - 0.13, y + 0.32, v, 0.033, 0.85, 0.033);
             put(

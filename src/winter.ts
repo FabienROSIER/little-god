@@ -1,8 +1,32 @@
 import { random } from "./world.ts";
 import { tick, type Site, type State } from "./sim.ts";
 
-export const winterRules =
-  "Survis 90 s. Attise le foyer avec 12 bois. Touche les arbres marqués pour en couper (+9 bois, −5 chaleur).\nTouche un incendie pour l’éteindre avec 14 chaleur ou paie 9 bois pour préparer un pare-feu. À zéro chaleur ou trois maisons brûlées, tu perds.";
+const coldRules =
+  "Attise le foyer avec 12 bois. Touche les arbres marqués pour en couper (+9 bois, −5 chaleur).\nTouche un incendie pour l’éteindre avec 14 chaleur ou paie 9 bois pour préparer un pare-feu. À zéro chaleur ou trois maisons brûlées, tu perds.";
+export const winterRules = "Survis 90 s. " + coldRules;
+export type WinterScenario = "classic" | "refuge";
+export const REFUGE_WOOD = 12;
+export const REFUGE_TARGET = 2;
+const convoys = [
+  [160, 280],
+  [410, 530],
+  [680, 810],
+] as const;
+export const refugeRules =
+  "Survis 90 s et livre " +
+  REFUGE_WOOD +
+  " bois à " +
+  REFUGE_TARGET +
+  " des " +
+  convoys.length +
+  " convois du refuge. " +
+  "Un convoi se présente à " +
+  convoys
+    .map(([time]) => time / 10)
+    .join(", ")
+    .replace(/, ([^,]+)$/, " puis $1") +
+  " s. Tu peux en laisser partir un.\n\n" +
+  coldRules;
 export type Winter = {
   world: State;
   rng: number;
@@ -16,9 +40,14 @@ export type Winter = {
   fire?: Site;
   cut: number;
   saved: number;
+  refuge?: number[];
   phase: "play" | "lost" | "won";
 };
-export function winter(s: State, seed: number): Winter {
+export function winter(
+  s: State,
+  seed: number,
+  scenario: WinterScenario = "classic",
+): Winter {
   const world = structuredClone(s);
   world.dry = 0;
   world.event = Number.MAX_SAFE_INTEGER;
@@ -36,6 +65,7 @@ export function winter(s: State, seed: number): Winter {
     saved: 0,
     phase: "play",
   };
+  if (scenario === "refuge") w.refuge = [];
   selectTree(w);
   return w;
 }
@@ -50,12 +80,29 @@ function selectTree(w: Winter) {
   );
   w.tree = trees[Math.floor(random(w) * trees.length)];
 }
+export function nextRefugeArrival(w: Winter) {
+  return convoys.find(([arrival]) => arrival > w.t)?.[0];
+}
+export function refugeConvoy(w: Winter) {
+  if (!w.refuge || w.refuge.length >= REFUGE_TARGET) return;
+  for (const [id, [arrival, departure]] of convoys.entries()) {
+    if (w.t >= arrival && w.t < departure && !w.refuge.includes(id))
+      return { id, departure };
+  }
+}
 export function winterAction(
   w: Winter,
-  action: "feed" | "guard" | "chop" | "snow",
+  action: "feed" | "guard" | "chop" | "snow" | "deliver",
 ) {
   if (w.phase !== "play") return false;
   switch (action) {
+    case "deliver": {
+      const convoy = refugeConvoy(w);
+      if (!convoy || !w.refuge || w.wood < REFUGE_WOOD) return false;
+      w.wood -= REFUGE_WOOD;
+      w.refuge.push(convoy.id);
+      break;
+    }
     case "feed":
       if (w.wood < 12 || w.heat >= 100) return false;
       w.heat = Math.min(100, w.heat + 34);
@@ -113,7 +160,8 @@ export function winterTick(w: Winter, onStrike: (site: Site) => void) {
       onStrike(q);
     }
   }
-  if (w.t === 900) w.phase = "won";
+  if (w.t === 900)
+    w.phase = !w.refuge || w.refuge.length >= REFUGE_TARGET ? "won" : "lost";
 }
 export const winterScore = (w: Winter) =>
   Math.floor(
@@ -123,3 +171,9 @@ export const winterScore = (w: Winter) =>
       w.hearts * 150 +
       Math.max(0, 12 - w.cut) * 30,
   );
+
+// Une survie sans ravitaillement reste chiffrée, sans établir de record.
+export function winterRecord(w: Winter, previous: number) {
+  if (w.phase === "play" || (w.refuge && w.phase !== "won")) return previous;
+  return Math.max(previous, winterScore(w));
+}

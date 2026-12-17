@@ -44,7 +44,9 @@ export type Person = Point & {
   bless: number;
   fear: number;
   carry?: Kind;
+  prayerWood?: { seed: number; until: number };
 };
+type WoodPrayer = { until: number; trees: number[] };
 export type State = {
   version: number;
   seed: number;
@@ -70,6 +72,8 @@ export type State = {
   legacy?: number;
   favors?: number;
   answeredAt?: number;
+  woodPrayer?: WoodPrayer;
+  harborFirst?: true;
   recovery?: number;
   surge?: number;
 };
@@ -77,6 +81,20 @@ export type HarvestMaterial = "wood" | "stone";
 export const BUILD_MATERIALS = { wood: 9, stone: 4 } as const;
 type HarvestPriority = Readonly<{ material: HarvestMaterial; until: number }>;
 const harvestOrderDuration = 450;
+const woodPrayerDuration = 450;
+const woodPrayerWalkRadius = 2.4;
+const storageCapacity = (s: State) => 35 + s.level * 35;
+
+function activeWoodPrayer(s: State): WoodPrayer | undefined {
+  const prayer = s.woodPrayer;
+  if (
+    prayer &&
+    Number.isSafeInteger(prayer.until) &&
+    prayer.until > s.t &&
+    Array.isArray(prayer.trees)
+  )
+    return prayer;
+}
 // A short-lived order is local to this village, not copied into saves or trials.
 const harvestOrders = new WeakMap<State, HarvestPriority>();
 
@@ -105,6 +123,26 @@ export function prioritizeHarvest(
   )
     return false;
   harvestOrders.set(s, { material, until: s.t + harvestOrderDuration });
+  return true;
+}
+
+// Both projects already exist. The preference only swaps their order once.
+export function canChooseVillagePlan(s: State): boolean {
+  if (!s.people.length || s.level >= 3) return false;
+  let homes = 0;
+  for (const site of s.sites) {
+    if (site.kind === "Champ") return false;
+    if (site.kind === "Maison") homes++;
+  }
+  return homes === 2 || homes === 3;
+}
+
+export function chooseVillagePlan(s: State, plan: "field" | "harbor"): boolean {
+  const harborFirst = plan === "harbor";
+  if (!canChooseVillagePlan(s) || harborFirst === (s.harborFirst === true))
+    return false;
+  if (harborFirst) s.harborFirst = true;
+  else delete s.harborFirst;
   return true;
 }
 
@@ -309,21 +347,31 @@ export function effect(s: State, i: number, q: Point) {
   ][i];
   note(s, powers[i] + " · " + result);
 }
+type PrayerRequest = {
+  i: number;
+  message: string;
+  target?: Site;
+  pending?: true;
+};
+
 // A request follows an actual shortage or a hazard. Only player actions earn favors.
-export function request(s: State) {
+export function request(s: State): PrayerRequest | undefined {
   if (!s.people.length) return;
   const fire = s.sites.find((b) => b.fire > 0 && b.stock >= 0);
   if (fire) return { i: 0, message: "Éteindre le feu", target: fire };
   if (s.dry) return { i: 0, message: "Mettre fin à la sécheresse" };
   if (s.food < s.people.length * 2)
     return { i: 2, message: "Apporter des vivres" };
+  if (activeWoodPrayer(s))
+    return { i: 1, message: "Bois planté, livraison attendue", pending: true };
   if ((s.answeredAt ?? -800) + 700 > s.t) return;
   if (
     s.glory >= unlock[3] &&
     s.people.some((p) => p.job === "Construit" && !p.bless)
   )
     return { i: 3, message: "Bénir les bâtisseurs" };
-  if (s.wood < 9) return { i: 1, message: "Faire pousser des arbres" };
+  if (s.wood < BUILD_MATERIALS.wood)
+    return { i: 1, message: "Du bois pour le village" };
   if (
     s.glory >= unlock[6] &&
     s.people.some((p) => p.carry) &&
@@ -331,6 +379,14 @@ export function request(s: State) {
   )
     return { i: 6, message: "Accélérer le transport" };
 }
+function answerPrayer(s: State, proof?: string) {
+  s.answeredAt = s.t;
+  s.favors = (s.favors ?? 0) + 1;
+  s.glory += 8;
+  s.birth = Math.max(s.t, s.birth - 110);
+  note(s, "Prière exaucée · " + (proof ? proof + " · " : "") + "+8 ferveur");
+}
+
 export function cast(s: State, i: number, q: Point) {
   if (
     !(i in costs) ||
@@ -346,20 +402,25 @@ export function cast(s: State, i: number, q: Point) {
   s.energy -= costs[i];
   s.casts++;
   effect(s, i, q);
+  if (i === 1) {
+    const active = activeWoodPrayer(s);
+    if (count < s.sites.length && (active || wish?.i === i)) {
+      // Additional planting can change the route, but not reset the deadline.
+      const prayer =
+        active ??
+        (s.woodPrayer = { until: s.t + woodPrayerDuration, trees: [] });
+      for (let id = count; id < s.sites.length; id++) prayer.trees.push(id);
+    }
+    return true;
+  }
   if (
     wish?.i === i &&
     (!wish.target || !wish.target.fire) &&
-    (i !== 1 || count < s.sites.length) &&
     (i !== 3 ||
       s.people.some((p) => p.job === "Construit" && p.bless === 350)) &&
     (s.answeredAt ?? -150) + 150 <= s.t
-  ) {
-    s.answeredAt = s.t;
-    s.favors = (s.favors ?? 0) + 1;
-    s.glory += 8;
-    s.birth = Math.max(s.t, s.birth - 110);
-    note(s, "Prière exaucée · +8 ferveur");
-  }
+  )
+    answerPrayer(s);
   return true;
 }
 const house = (b: Site) => ["Maison", "Champ", "Sanctuaire"].includes(b.kind);
@@ -373,6 +434,40 @@ function preferredDeposit(s: State): Kind | undefined {
   if (s.sites.some((site) => site.kind === kind && !unavailable(site, s.t)))
     return kind;
 }
+function carriesPrayerWood(s: State, p: Person, prayer: WoodPrayer) {
+  return (
+    p.carry === "Arbre" &&
+    p.prayerWood?.seed === s.seed &&
+    p.prayerWood.until === prayer.until
+  );
+}
+
+function nearbyPrayerTree(s: State, worker: Person): number | undefined {
+  const prayer = activeWoodPrayer(s);
+  if (!prayer || s.wood >= storageCapacity(s)) return;
+  if (s.sites.some((b) => house(b) && b.built < 1 && !unavailable(b, s.t)))
+    return;
+  // A single short trip can answer the prayer without redirecting existing work.
+  for (const p of s.people) {
+    if (carriesPrayerWood(s, p, prayer)) return;
+    const target = s.sites[p.target];
+    if (target && prayer.trees.includes(p.target) && !unavailable(target, s.t))
+      return;
+  }
+
+  let closest = woodPrayerWalkRadius;
+  let pick: number | undefined;
+  for (const id of prayer.trees) {
+    const b = s.sites[id];
+    if (b?.kind !== "Arbre" || unavailable(b, s.t)) continue;
+    const d = dist(worker, b);
+    if (d >= closest) continue;
+    closest = d;
+    pick = id;
+  }
+  return pick;
+}
+
 // Slide around hut footprints. Only completed structures obstruct workers.
 function walk(
   p: Person,
@@ -448,6 +543,9 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
       return;
     }
     const order = activeHarvestPriority(s);
+    const prayer = p.prayerWood ? activeWoodPrayer(s) : undefined;
+    const answered =
+      prayer && carriesPrayerWood(s, p, prayer) && s.wood < storageCapacity(s);
     if (p.carry === "Arbre") s.wood += 2;
     else if (p.carry === "Roche") s.stone += 2;
     else s.food += s.dry ? 1 : p.bless ? 6 : 3;
@@ -458,7 +556,12 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
         "Récolte prioritaire terminée · " +
           (order.material === "wood" ? "Bois livré" : "Pierre livrée"),
       );
+    if (answered) {
+      delete s.woodPrayer;
+      answerPrayer(s, p.name + " a rapporté le bois");
+    }
     delete p.carry;
+    delete p.prayerWood;
     p.wait = 10;
     return;
   }
@@ -466,23 +569,30 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
   if (!b || unavailable(b, s.t)) {
     let best = Infinity;
     p.target = -1;
-    const want =
-      p.fatigue > 85
-        ? "Maison"
-        : s.food < s.people.length * 4
-          ? "Verger"
-          : (preferredDeposit(s) ??
-            (s.wood < 2 * s.stone + 5 ? "Arbre" : "Roche"));
+    const resting = p.fatigue > 85;
+    const hungry = s.food < s.people.length * 4;
+    const order = resting || hungry ? undefined : preferredDeposit(s);
+    const want = resting
+      ? "Maison"
+      : hungry
+        ? "Verger"
+        : (order ?? (s.wood < 2 * s.stone + 5 ? "Arbre" : "Roche"));
+    const prayerTree =
+      resting || hungry || order === "Roche"
+        ? undefined
+        : nearbyPrayerTree(s, p);
     for (const [id, c] of s.sites.entries()) {
       if (unavailable(c, s.t)) continue;
       const priority =
         house(c) && c.built < 1 && p.fatigue < 85 && s.food > 3
           ? 0
-          : c.kind === want
-            ? 1
-            : c.kind === "Verger"
-              ? 2
-              : 3;
+          : id === prayerTree
+            ? 0.5
+            : c.kind === want
+              ? 1
+              : c.kind === "Verger"
+                ? 2
+                : 3;
       const cost = priority * 30 + dist(p, c) + random(s) * 3;
       if (cost < best) {
         best = cost;
@@ -509,6 +619,7 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
     return;
   }
   p.wait = p.bless ? 10 : 23;
+  const source = p.target;
   p.target = -1;
   if (house(b) && b.built < 1) {
     b.built = Math.min(1, b.built + (p.bless ? 0.16 : 0.068));
@@ -521,6 +632,12 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
   else {
     b.stock--;
     p.carry = b.kind;
+    if (b.kind === "Arbre") {
+      const prayer = activeWoodPrayer(s);
+      if (prayer?.trees.includes(source))
+        p.prayerWood = { seed: s.seed, until: prayer.until };
+      else delete p.prayerWood;
+    }
   }
 }
 function develop(s: State) {
@@ -555,15 +672,21 @@ function develop(s: State) {
     s.sites.some((b) => house(b) && b.built < 1)
   )
     return;
-  const kind =
-    s.level >= 3 && !s.sites.some((b) => b.kind === "Sanctuaire")
+  const fieldPending = s.level >= 2 && !s.sites.some((b) => b.kind === "Champ");
+  const harborPlan = fieldPending && s.harborFirst === true;
+  const fourthHouse = harborPlan && s.level === 2 && homes.length === 3;
+  const kind = fourthHouse
+    ? "Maison"
+    : !harborPlan &&
+        s.level >= 3 &&
+        !s.sites.some((b) => b.kind === "Sanctuaire")
       ? "Sanctuaire"
-      : s.level >= 2 && !s.sites.some((b) => b.kind === "Champ")
+      : fieldPending
         ? "Champ"
         : "Maison";
   if (
     kind === "Maison" &&
-    (homes.length >= 6 || capacity > s.people.length + 3)
+    (homes.length >= 6 || (!fourthHouse && capacity > s.people.length + 3))
   ) {
     const b = homes.find((h) => h.tier < s.level);
     if (!b) return;
@@ -597,6 +720,7 @@ function develop(s: State) {
           b.fire = 0;
         }
       add(s, kind, x, z, 0.05);
+      if (kind === "Champ") delete s.harborFirst;
       s.wood -= BUILD_MATERIALS.wood;
       s.stone -= BUILD_MATERIALS.stone;
       return;
@@ -609,6 +733,11 @@ function develop(s: State) {
 export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
   s.t++;
   activeHarvestPriority(s);
+  if (s.woodPrayer && !activeWoodPrayer(s)) {
+    if (s.woodPrayer.until === s.t)
+      note(s, "Le village n’a pas reçu le bois planté à temps.");
+    delete s.woodPrayer;
+  }
   if (s.dry) {
     s.dry--;
     if (s.t % 50 === 0)
@@ -654,7 +783,7 @@ export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
   );
   for (const p of s.people) work(s, p, buildings);
   if (s.t % 10 === 0) {
-    const cap = 35 + s.level * 35;
+    const cap = storageCapacity(s);
     s.wood = Math.min(s.wood, cap);
     s.stone = Math.min(s.stone, cap);
     s.food = Math.min(s.food, cap * 2);
