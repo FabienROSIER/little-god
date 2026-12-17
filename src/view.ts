@@ -4,13 +4,14 @@ import type { Trial } from "./trial";
 import * as T from "three";
 import { island } from "./island";
 import { decorate, models } from "./models";
-import { effects } from "./fx";
+import { effects, type DebrisStatus } from "./fx";
 import type { State, Person, Site } from "./sim";
 import { height, type Point } from "./world";
 export function view(
   s: State,
   canvas: HTMLCanvasElement,
   tap: (q: Point, p?: Person | Site, inspectOnly?: Site) => void,
+  reportDebris: (status: DebrisStatus) => void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -47,9 +48,14 @@ export function view(
     cargoTitle = cargo.querySelector("strong")!,
     cargoAmount = cargo.querySelector("span")!;
   const update = models(scene),
-    fx = effects(scene, s.seed, () => {
-      cargo.hidden = true;
-    });
+    fx = effects(
+      scene,
+      s.seed,
+      () => {
+        cargo.hidden = true;
+      },
+      reportDebris,
+    );
   let shownTrade: ReturnType<typeof fx.tradeReceipt>;
   let cargoWidth = 0;
   let angle = 0.1,

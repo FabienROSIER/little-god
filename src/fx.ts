@@ -8,10 +8,12 @@ import { WIND_CUE_LIFE, windStrokes } from "./wind-motion";
 import type R from "@dimforge/rapier3d-compat";
 import { impactRadius, SITE_AREA } from "./spell-area";
 const colors = [0xa9faff, 0xaff44a, 0xff9834, 0xffe674, 0xe6fcff, 0xff6524];
+export type DebrisStatus = "loading" | "ready" | "fallback";
 export function effects(
   scene: T.Scene,
   seed: number,
   hideTradeLabel: () => void,
+  reportDebris: (status: DebrisStatus) => void,
 ) {
   const particles = batch(scene, 850),
     events: {
@@ -26,30 +28,36 @@ export function effects(
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let world: R.World | undefined;
   let bodies: { body: R.RigidBody; age: number }[] = [];
-  const ready = import("@dimforge/rapier3d-compat")
-    .then(async ({ default: r }) => {
-      await r.init();
-      const physics = new r.World({ x: 0, y: -16, z: 0 });
-      try {
-        physics.createCollider(
-          r.ColliderDesc.cuboid(18, 0.3, 18).setTranslation(0, 0.48, 0),
+  let ready: Promise<typeof R | undefined> | undefined;
+  function preloadDebris() {
+    if (ready) return;
+    reportDebris("loading");
+    ready = import("@dimforge/rapier3d-compat")
+      .then(async ({ default: r }) => {
+        await r.init();
+        const physics = new r.World({ x: 0, y: -16, z: 0 });
+        try {
+          physics.createCollider(
+            r.ColliderDesc.cuboid(18, 0.3, 18).setTranslation(0, 0.48, 0),
+          );
+        } catch (error) {
+          physics.free();
+          throw error;
+        }
+        world = physics;
+        reportDebris("ready");
+        return r;
+      })
+      .catch((error: unknown) => {
+        // Bouncing debris is optional; the spell and its base effects are not.
+        reportDebris("fallback");
+        console.warn(
+          "Les débris 3D optionnels n’ont pas pu être chargés.",
+          error,
         );
-      } catch (error) {
-        physics.free();
-        throw error;
-      }
-      world = physics;
-      return r;
-    })
-    .catch((error: unknown) => {
-      // Only optional bouncing debris uses Rapier. Keep the spell, flash and
-      // ballistic particles when its asset is unavailable on a slow network.
-      console.warn(
-        "Les débris 3D optionnels n’ont pas pu être chargés.",
-        error,
-      );
-      return undefined;
-    });
+        return undefined;
+      });
+  }
   const ring = new T.RingGeometry(0.94, 1, 60).rotateX(-Math.PI / 2);
   const scars: { q: Point; life: number }[] = [];
   const flash = new T.PointLight(0xffcc88, 0, 10);
@@ -120,8 +128,10 @@ export function effects(
             })
           : undefined,
     });
-    if (i === 4 || i === 5)
-      ready.then((r) => {
+    // If physics was not ready at impact, show only the base effects. Do not
+    // queue debris for an impact the player has already seen.
+    if ((i === 4 || i === 5) && world)
+      void ready?.then((r) => {
         if (!r || !world) return;
         for (let j = 0; j < (i === 5 ? 28 : 10) && bodies.length < 64; j++) {
           const body = world.createRigidBody(
@@ -493,7 +503,7 @@ export function effects(
   return {
     draw,
     burst,
-    ready,
+    preloadDebris,
     clear,
     resetDeliveries,
     receiveTrade,

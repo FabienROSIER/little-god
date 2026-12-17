@@ -126,11 +126,11 @@ function castAt(spell: number, point: Point) {
   if (s.tutorial === 0) s.tutorial = 1;
   hud();
 }
-const game = view(s, document.querySelector("canvas")!, tap);
-if (preferences.quality) game.quality(preferences.quality);
-void game.fx.ready.then((physics) => {
-  document.body.dataset.physics = physics ? "ready" : "fallback";
+document.body.dataset.physics = "deferred";
+const game = view(s, document.querySelector("canvas")!, tap, (status) => {
+  document.body.dataset.physics = status;
 });
+if (preferences.quality) game.quality(preferences.quality);
 function burst(i: number, q: Point) {
   game.fx.burst(i, q);
   tone([690, 550, 830, 1046, 118, 65, 215][i], i >= 4 ? 1.4 : 0.6, 0.23);
@@ -923,7 +923,14 @@ el("#balance").innerHTML = resources(
   ],
   [...labels.slice(0, 4), "Or", "Énergie", "Ferveur"],
 );
+const debrisPowers = [4, 5];
 function hud() {
+  if (
+    !title &&
+    !el("main").hidden &&
+    debrisPowers.some((i) => s.glory >= unlock[i] && s.energy >= costs[i])
+  )
+    game.fx.preloadDebris();
   // Menus can change the village without advancing its tick, including after a challenge.
   game.invalidateShadows();
   atlas.update();

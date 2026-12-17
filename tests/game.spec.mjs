@@ -41,10 +41,7 @@ for (const [name, width, height] of [
       expect(shades).toBeGreaterThan(20);
     };
     await page.goto(baseURL);
-    await page.waitForSelector("body[data-physics=ready]", {
-      state: "attached",
-      timeout: 45000,
-    });
+    await expect(page.locator("#new")).toBeEnabled({ timeout: 45000 });
     await capture("titre");
     await page.tap("#new");
     await expect(page.locator("nav")).toBeVisible();
@@ -92,6 +89,10 @@ for (const [name, width, height] of [
     await expect(page.locator("article")).toContainText("Pluie");
     await page.tap("#close");
     if (name === "paysage") {
+      await expect(page.locator("body")).toHaveAttribute(
+        "data-physics",
+        "ready",
+      );
       await capture("nuit");
       await page.tap('button[aria-label="Météorite"]');
       await page.touchscreen.tap(cx, cy);

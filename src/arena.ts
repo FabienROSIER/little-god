@@ -363,6 +363,8 @@ export function arena(
     clearMarkers();
     game.fx.clear();
     run = mirrors ? beginMirrors(seed) : begin(seed, hard, daily);
+    // These arenas already offer Foudre and Météorite, unlike the winter modes.
+    game.fx.preloadDebris();
     $("arena").setAttribute(
       "aria-label",
       mirrors ? "Failles en miroir" : "La Nuit des failles",
