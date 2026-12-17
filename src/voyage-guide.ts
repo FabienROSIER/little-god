@@ -24,6 +24,18 @@ export function playerCrossing(f: Fleet, time: number) {
   return ours && f.start <= time && time < arrivalTick(f);
 }
 
+export const verdictTick = (f: Fleet) => Math.ceil(f.end / 10) * 10;
+
+/** An actual player army ashore, before the result is resolved. */
+export function activeOffensive(f: Fleet, time: number) {
+  return (
+    f.god === 0 &&
+    f.mission === "attack" &&
+    f.arrival <= time &&
+    time < verdictTick(f)
+  );
+}
+
 export function voyageSeconds(f: Fleet, time: number) {
   return Math.max(0, Math.ceil((arrivalTick(f) - time) / 10));
 }

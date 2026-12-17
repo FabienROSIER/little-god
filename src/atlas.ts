@@ -1,6 +1,8 @@
 import {
+  activeOffensive,
   playerCrossing,
   publicRealmEntry,
+  verdictTick,
   voyageSeconds,
 } from "./voyage-guide";
 import { tradeReadout } from "./trade-readout";
@@ -8,6 +10,7 @@ import "./atlas.css";
 import {
   biomes,
   colonyRecoveryStock,
+  colonyDefenseAdvice,
   defense,
   risk,
   resistance,
@@ -83,7 +86,8 @@ export function navigation(
     tab = "land",
     last = "",
     alertTime = 0,
-    shown = -1;
+    shown = -1,
+    lastCombatCheck = s.realm?.time ?? -1;
   const atlas = $("atlas"),
     panel = $("info"),
     tags: HTMLButtonElement[] = [];
@@ -117,6 +121,7 @@ export function navigation(
       return;
     }
     const r = realm(s);
+    lastCombatCheck = r.time;
     r.lands[0].pop = s.people.length;
     map ??= chart(game.renderer, s, game.shadows);
     game.fx.resetDeliveries();
@@ -309,32 +314,48 @@ export function navigation(
   };
   function update() {
     const r = s.realm;
-    const danger = r && warning(r);
+    const at = r?.time ?? -1,
+      danger = r && warning(r),
+      assault = r?.ships.find((f) => activeOffensive(f, at)),
+      freshLanding = assault && lastCombatCheck < assault.arrival;
+    lastCombatCheck = at;
     const port = $("archipel");
+    const combat = assault && !danger;
+    const remaining = assault ? seconds(verdictTick(assault) - at) : "";
+    const destination = assault ? r!.lands[assault.to].name : "";
+    const combatControl = "⚔ " + destination + " · " + remaining;
     port.textContent = danger
-      ? "⚠ " + seconds(danger.end - r!.time)
-      : "⚓ Archipel";
-    port.dataset.compact = s.level < 3 ? "⚓ 3" : "⚓";
+      ? "⚠ " + seconds(danger.end - at)
+      : combat
+        ? combatControl
+        : "⚓ Archipel";
+    port.dataset.compact = combat ? combatControl : s.level < 3 ? "⚓ 3" : "⚓";
     port.setAttribute(
       "aria-label",
       danger
         ? "Archipel · attaque en cours"
-        : s.level < 3
-          ? "Archipel · disponible au niveau 3"
-          : "Archipel",
+        : combat
+          ? "Archipel · Combat à " + destination + " · " + remaining
+          : s.level < 3
+            ? "Archipel · disponible au niveau 3"
+            : "Archipel",
     );
     port.classList.toggle("danger", !!danger);
+    if (combat) {
+      port.dataset.combat = remaining;
+      port.dataset.combatAt = destination;
+    } else {
+      delete port.dataset.combat;
+      delete port.dataset.combatAt;
+    }
     if (danger && shown !== danger.start) {
       shown = danger.start;
       controls.slow();
       tone(117, 1);
     }
     if (!active() || !r) return;
-    const assault = r.ships.find(
-      (f) => f.god === 0 && f.mission === "attack" && f.arrival <= r.time,
-    );
-    if (assault && shown !== assault.start && !danger) {
-      shown = assault.start;
+    // Slow and mark only a landing witnessed here, not a loaded/previous combat.
+    if (freshLanding && !danger) {
       controls.slow();
       tone(180, 0.4);
     }
@@ -414,10 +435,17 @@ export function navigation(
       const title = (signal?.icon ?? "") + (a.known ? a.name : "?");
       if (tag.textContent !== title) tag.textContent = title;
       const voyage = voyages.find((f) => f.to === a.id);
-      if (voyage) {
-        const eta = voyageSeconds(voyage, r.time) + " s";
-        const text = "En mer · " + eta;
-        if (tag.dataset.eta !== text) tag.dataset.eta = text;
+      const landed = assault?.to === a.id;
+      const seaTime = voyage ? voyageSeconds(voyage, r.time) + " s" : "";
+      const phase = landed
+        ? "Combat · " +
+          (voyage?.mission === "support" ? "Appui " + seaTime : remaining)
+        : seaTime
+          ? "En mer · " + seaTime
+          : "";
+      tag.toggleAttribute("data-combat", landed);
+      if (phase) {
+        if (tag.dataset.eta !== phase) tag.dataset.eta = phase;
       } else if (tag.dataset.eta !== undefined) delete tag.dataset.eta;
       const name = voyage
         ? (voyage === welcome
@@ -431,7 +459,11 @@ export function navigation(
         : a.known
           ? a.name
           : "Explorer la brume " + a.id;
-      const accessibleName = signal ? name + " · " + signal.label : name;
+      const accessibleName = landed
+        ? name + " · Combat en cours · " + remaining
+        : signal
+          ? name + " · " + signal.label
+          : name;
       if (tag.getAttribute("aria-label") !== accessibleName)
         tag.setAttribute("aria-label", accessibleName);
     }
@@ -515,10 +547,26 @@ export function navigation(
         : l.owner < 0
           ? "Inhabitée"
           : gods[l.owner] + (pact ? " · alliée" : " · " + temper[l.owner]);
-      html = "<h2>" + (l.known ? l.name : "Terre inconnue") + "</h2>";
+      const heading = "<h2>" + (l.known ? l.name : "Terre inconnue") + "</h2>";
+      html = "";
       const battle = r.ships.find((f) => f.to === selected && hostile(f));
       const outlook = battle && l.known ? resistance(l, r, battle) : undefined;
       const appui = outlook?.support ?? [];
+      const actions = orders(s, selected);
+      const colonyRaid = Boolean(
+        l.id &&
+        mine &&
+        l.known &&
+        battle?.mission === "raid" &&
+        battle.god !== 0,
+      );
+      const advice =
+        battle && colonyRaid
+          ? colonyDefenseAdvice(l, r, battle, actions)
+          : undefined;
+      const advisedAction =
+        advice?.action && actions.find((a) => a.id === advice.action);
+      let colonyBrief = "";
       let appuiVoyages = "";
       let appuiForecast = "";
       if (
@@ -653,6 +701,7 @@ export function navigation(
         (f) => f.to === selected && f.mission !== "trade",
       )) {
         const activeAppui = appui.includes(f);
+        const colonyInvasion = f === battle && colonyRaid;
         const home = f.detachment ? r.lands[f.detachment.home].name : "";
         const voyage =
           '<p class="voyage">' +
@@ -664,14 +713,18 @@ export function navigation(
                   : "Renfort de ") + home
             : fleetNames[f.mission] + " · " + gods[f.god]) +
           " · " +
-          (f.detachment && !f.detachment.returning && !activeAppui
-            ? "Hors combat"
-            : playerCrossing(f, r.time)
-              ? voyageSeconds(f, r.time) + " s"
-              : f.detachment && !f.detachment.returning
-                ? "En place"
-                : seconds(f.end - r.time)) +
-          (hostile(f) && l.known
+          (colonyInvasion
+            ? r.time < f.arrival
+              ? "Débarquement dans " + seconds(f.arrival - r.time)
+              : "Issue dans " + seconds(verdictTick(f) - r.time)
+            : f.detachment && !f.detachment.returning && !activeAppui
+              ? "Hors combat"
+              : playerCrossing(f, r.time)
+                ? voyageSeconds(f, r.time) + " s"
+                : f.detachment && !f.detachment.returning
+                  ? "En place"
+                  : seconds(f.end - r.time)) +
+          (!colonyInvasion && hostile(f) && l.known
             ? f.arrival <= r.time
               ? " · Combat"
               : " · En mer"
@@ -704,7 +757,11 @@ export function navigation(
                 ? "Grâce active · +7"
                 : "Élan final · +18") +
               "</p>";
-          else if (!protectedUntilEnd && (mine || f.god === 0))
+          else if (
+            !protectedUntilEnd &&
+            !(colonyInvasion && advice) &&
+            (mine || f.god === 0)
+          )
             html +=
               '<p class="income">Un seul choix · Grâce ou Élan dans les 5 dernières secondes.</p>';
 
@@ -719,13 +776,24 @@ export function navigation(
                 ? "Force actuelle"
                 : repelled
                   ? "Défense favorite"
-                  : "Avantage offensif") +
+                  : colonyInvasion
+                    ? "Raid favori"
+                    : "Avantage offensif") +
             " · " +
             force +
             " contre " +
             guard +
             "</p>";
-          if (f === battle && appui.length) {
+          if (colonyInvasion) {
+            colonyBrief = forceLine;
+            if (advice)
+              colonyBrief +=
+                '<div class="defense-advice"><p class="income">' +
+                advice.text +
+                "</p>" +
+                (advisedAction ? orderButton(advisedAction) : "") +
+                "</div>";
+          } else if (f === battle && appui.length) {
             appuiForecast = forceLine;
             if (pendingAppui) {
               const oneComing =
@@ -741,6 +809,7 @@ export function navigation(
           } else html += forceLine;
         }
       }
+      html = heading + colonyBrief + html;
       const zoomButton = l.known
         ? '<button data-action="zoom">' +
           (battle
@@ -756,7 +825,6 @@ export function navigation(
       else html += zoomButton;
       if (!battle && l.known && l.owner >= 0 && zoom)
         html += '<button data-action="census">Voir les habitants</button>';
-      const actions = orders(s, selected);
       if (battle) {
         const priority = [
           "grace",
@@ -788,7 +856,8 @@ export function navigation(
           '<p class="income">Pacte rompu ou port perdu : le renfort se replie.</p>' +
           html;
       for (const a of actions)
-        if (!a.id.startsWith("reinforce-")) html += orderButton(a);
+        if (!a.id.startsWith("reinforce-") && a !== advisedAction)
+          html += orderButton(a);
     }
     if (html !== last) {
       const top =

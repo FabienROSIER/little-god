@@ -434,3 +434,44 @@ main #archipel.danger {
 #info.combat p.income {
   line-height: 1.2;
 }
+
+#info .defense-advice button {
+  width: 100%;
+  margin-inline: 0;
+}
+
+/* Reuse the route label and the port control; this is a state, not a launch effect. */
+#pins button.islet[data-combat]::after {
+  color: #ffe8ad;
+  border-color: #dcb163;
+  background: #43382f;
+}
+#archipel[data-combat] {
+  color: #ffe8ad;
+  border-color: #ffd887;
+  font-size: 0;
+  padding-block: 4px;
+}
+#archipel[data-combat]::before {
+  content: "⚔ " attr(data-combat-at) "\a" attr(data-combat);
+  display: block;
+  white-space: pre;
+  font:
+    700 11px/1.17 system-ui,
+    sans-serif;
+}
+@media (min-width: 551px) {
+  #archipel:not(.danger) {
+    min-inline-size: 112px;
+  }
+}
+@media (max-width: 550px) {
+  #archipel[data-combat] {
+    padding: 2px 1px;
+  }
+  #archipel[data-combat]::before {
+    content: "⚔\a" attr(data-combat-at) "\a" attr(data-combat);
+    font-size: 10px;
+    letter-spacing: -0.15px;
+  }
+}

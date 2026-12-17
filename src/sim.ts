@@ -16,6 +16,8 @@ export const powers = [
 ];
 export const costs = [12, 15, 18, 25, 30, 70, 20],
   unlock = [0, 0, 0, 15, 30, 85, 50];
+export const BLESSING_SECONDS = 35;
+const blessingTicks = BLESSING_SECONDS * 10;
 export const levels = [
   "Campement",
   "Hameau",
@@ -315,7 +317,7 @@ export function effect(s: State, i: number, q: Point) {
   for (const p of s.people)
     if (dist(p, q) < PEOPLE_AREA) {
       if (i === 3) {
-        p.bless = 350;
+        p.bless = blessingTicks;
         p.fatigue = Math.max(0, p.fatigue - 50);
         blessed++;
       }
@@ -338,7 +340,7 @@ export function effect(s: State, i: number, q: Point) {
       ? "+" + (s.sites.length - before) + " arbres"
       : "Ressources régénérées",
     "+" + (s.food - stores) + " vivres",
-    blessed + " habitant(s) bénis · 35 s",
+    blessed + " habitant(s) bénis · " + BLESSING_SECONDS + " s",
     damaged + " départ(s) de feu",
     damaged +
       " site(s) touché(s)" +
@@ -417,7 +419,9 @@ export function cast(s: State, i: number, q: Point) {
     wish?.i === i &&
     (!wish.target || !wish.target.fire) &&
     (i !== 3 ||
-      s.people.some((p) => p.job === "Construit" && p.bless === 350)) &&
+      s.people.some(
+        (p) => p.job === "Construit" && p.bless === blessingTicks,
+      )) &&
     (s.answeredAt ?? -150) + 150 <= s.t
   )
     answerPrayer(s);

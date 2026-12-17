@@ -11,6 +11,7 @@ import {
   powers,
   costs,
   unlock,
+  BLESSING_SECONDS,
   levels,
   populate,
   BUILD_MATERIALS,
@@ -27,8 +28,10 @@ import { dist, height, type Point } from "./world";
 import { view } from "./view";
 import { sound, tone } from "./audio";
 import { load, save } from "./save";
+import { loadPreferences, savePreferences } from "./preferences";
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 const dialog = document.querySelector("dialog")!;
+const preferences = loadPreferences();
 const fresh = () => create(crypto.getRandomValues(new Uint32Array(1))[0]);
 const saved = load(),
   s = saved ?? fresh();
@@ -36,8 +39,6 @@ let title = true,
   pause = false,
   speed = 1,
   power = -1,
-  audio = true,
-  quality = 0,
   focus: Person | Site | undefined;
 let message = "",
   until = 0;
@@ -124,6 +125,7 @@ function castAt(spell: number, point: Point) {
   hud();
 }
 const game = view(s, document.querySelector("canvas")!, tap);
+if (preferences.quality) game.quality(preferences.quality);
 void game.fx.ready.then((physics) => {
   document.body.dataset.physics = physics ? "ready" : "fallback";
 });
@@ -135,7 +137,7 @@ function start() {
   title = false;
   el("#title").hidden = true;
   el("main").hidden = false;
-  sound(audio);
+  sound(preferences.audio);
   tone(390);
   game.home();
   persist();
@@ -273,18 +275,21 @@ function settings() {
         },
       ],
       [
-        "Son · " + (audio ? "Actif" : "Coupé"),
+        "Son · " + (preferences.audio ? "Actif" : "Coupé"),
         () => {
-          audio = !audio;
-          sound(audio);
+          preferences.audio = !preferences.audio;
+          savePreferences(preferences);
+          sound(preferences.audio);
           settings();
         },
       ],
       [
-        "Qualité · " + ["Auto", "Éco", "Haute"][quality],
+        "Qualité · " + ["Auto", "Éco", "Haute"][preferences.quality],
         () => {
-          quality = (quality + 1) % 3;
-          game.quality(quality);
+          preferences.quality =
+            preferences.quality === 0 ? 1 : preferences.quality === 1 ? 2 : 0;
+          savePreferences(preferences);
+          game.quality(preferences.quality);
           settings();
         },
       ],
@@ -849,8 +854,11 @@ function openResource(index: number) {
       .map((threshold, i) => ({ threshold, i }))
       .filter(({ threshold }) => threshold > s.glory)
       .sort((a, b) => a.threshold - b.threshold)[0];
-    detail =
-      (next
+    const wish = request(s);
+    const blessBuilders = wish?.i === 3 && !wish.pending;
+    const summary = blessBuilders
+      ? `Bénis les bâtisseurs : ${costs[3]} énergie pour ${BLESSING_SECONDS} s de travail accéléré.`
+      : next
         ? value +
           " / " +
           next.threshold +
@@ -859,16 +867,21 @@ function openResource(index: number) {
           " (" +
           costs[next.i] +
           " énergie par lancer)."
-        : value +
-          " de ferveur · Tous les pouvoirs du village sont débloqués.") +
+        : value + " de ferveur · Tous les pouvoirs du village sont débloqués.";
+    detail =
+      summary +
       "\n\nLa croyance des habitants fait monter la ferveur. Exaucer une prière au bon moment peut en donner 8." +
       "\n\nSur l’île, la ferveur débloque et l’énergie paie les sorts." +
       (s.level >= 3
         ? " Les grands miracles de l’archipel dépensent aussi de la ferveur."
         : "");
-    const wish = request(s);
     if (wish && !wish.pending)
-      castShortcut("Préparer le pouvoir de la prière", wish.i);
+      castShortcut(
+        blessBuilders
+          ? "Préparer la bénédiction"
+          : "Préparer le pouvoir de la prière",
+        wish.i,
+      );
   }
   modal(labels[index], detail, actions);
 }
@@ -1067,7 +1080,7 @@ document.onvisibilitychange = () => {
     game.fx.resetTradeReceipt();
     persist();
   }
-  if (!title) sound(audio && !document.hidden);
+  if (!title) sound(preferences.audio && !document.hidden);
 };
 window.addEventListener("keydown", (e) => {
   if (title || dialog.open) return;

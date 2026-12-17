@@ -7,7 +7,7 @@ import {
   localSeed,
 } from "./settlement.ts";
 import { note, type State, type Person } from "./sim.ts";
-import { UNKNOWN_VOYAGE } from "./voyage-guide.ts";
+import { UNKNOWN_VOYAGE, verdictTick } from "./voyage-guide.ts";
 
 export const gods = ["Vous", "Soléa", "Néréos", "Kharos", "Sylva", "Umbra"];
 export const temper = [
@@ -315,6 +315,8 @@ export function offersWelcomeCargo(s: State, r: Realm, from: Land) {
   );
 }
 const reliefFood = 16;
+const defensiveReinforce = 18;
+const shieldDuration = 600;
 export const colonyRecoveryStock = (population: number) =>
   2 * Math.max(1, population);
 
@@ -397,7 +399,7 @@ export function resistance(l: Land, r: Realm, f: Fleet) {
   const base = f.strength + f.boost + (f.god === 0 ? bonus : 0);
   const force = Math.max(0, base + arrived);
   const guard = defense(l, r) + (l.owner === 0 ? bonus : 0);
-  const protectedUntilEnd = l.shield > Math.ceil(f.end / 10) * 10;
+  const protectedUntilEnd = l.shield > verdictTick(f);
   return {
     force,
     projectedForce: Math.max(0, base + arrived + pending),
@@ -406,6 +408,50 @@ export function resistance(l: Land, r: Realm, f: Fleet) {
     protectedUntilEnd,
     repelled: protectedUntilEnd || force <= guard,
   };
+}
+// Read the same orders as the buttons; preview their effects without acting.
+export function colonyDefenseAdvice(
+  l: Land,
+  r: Realm,
+  f: Fleet,
+  actions: readonly Order[],
+): { action?: "build" | "defend" | "shield"; text: string } | undefined {
+  if (
+    !l.id ||
+    !l.known ||
+    l.owner !== 0 ||
+    f.to !== l.id ||
+    f.mission !== "raid" ||
+    f.god === 0 ||
+    r.pacts.includes(f.god) ||
+    r.time >= verdictTick(f) ||
+    resistance(l, r, f).repelled
+  )
+    return;
+
+  const available = (id: Order["id"]) =>
+    actions.some((a) => a.id === id && !a.reason);
+  if (
+    available("build") &&
+    resistance({ ...l, fort: l.fort + 1 }, r, f).repelled
+  )
+    return { action: "build", text: "À forces actuelles, un fort suffit." };
+  if (
+    available("defend") &&
+    resistance(l, r, { ...f, boost: f.boost - defensiveReinforce }).repelled
+  )
+    return {
+      action: "defend",
+      text: "À forces actuelles, les Renforts suffisent.",
+    };
+  if (
+    available("shield") &&
+    resistance({ ...l, shield: r.time + shieldDuration }, r, f)
+      .protectedUntilEnd
+  )
+    return { action: "shield", text: "Le Bouclier couvrirait ce raid." };
+  if (l.shield > r.time)
+    return { text: "Le Bouclier ne couvre pas la fin de ce raid." };
 }
 export function risk(s: State, l: Land, r: Realm) {
   const diff = might(s) - defense(l, r);
@@ -664,7 +710,14 @@ function settle(s: State, r: Realm, f: Fleet, onTrade?: ObserveTrade) {
   if (repelled) {
     if (f.intervention === "grace" && l.owner === 0 && l.id)
       l.loyalty = Math.min(100, l.loyalty + 20);
-    if (l.known) news(r, name + " · Assaut de " + gods[f.god] + " repoussé.");
+    if (l.known)
+      news(
+        r,
+        name +
+          (f.god === 0
+            ? " · Votre assaut a été repoussé."
+            : " · Assaut de " + gods[f.god] + " repoussé."),
+      );
     return;
   }
   if (l.id === 0) {
@@ -1023,10 +1076,10 @@ export function orders(s: State, id: number) {
   if (own && target) {
     add(
       "defend",
-      "Renforts · −18 force adverse",
+      "Renforts · −" + defensiveReinforce + " force adverse",
       { stone: 10, food: 12 },
       () => {
-        target.boost -= 18;
+        target.boost -= defensiveReinforce;
       },
       resistance(l, r, target).protectedUntilEnd
         ? "Bouclier actif"
@@ -1212,11 +1265,11 @@ export function orders(s: State, id: number) {
   if (own && s.level >= 5)
     miracle(
       "shield",
-      "Bouclier · 60 s",
+      "Bouclier · " + shieldDuration / 10 + " s",
       5,
       45,
       () => {
-        l.shield = r.time + 600;
+        l.shield = r.time + shieldDuration;
         r.shieldReady = r.time + 1200;
       },
       (r.shieldReady ?? 0) > r.time
