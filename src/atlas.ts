@@ -95,6 +95,7 @@ export function navigation(
     const r = realm(s);
     r.lands[0].pop = s.people.length;
     map ??= chart(game.renderer, s, game.shadows);
+    game.fx.resetDeliveries();
     $("main").hidden = true;
     atlas.hidden = false;
     select(id);

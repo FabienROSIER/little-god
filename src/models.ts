@@ -1,5 +1,5 @@
 import * as T from "three";
-import { height, random } from "./world";
+import { height, random } from "./world.ts";
 import type { State, Person } from "./sim";
 // One unit right-triangular prism, shared by every roof slope, awning and sail.
 // The high edge is at local -X; reversing the yaw gives the other slope.
@@ -250,6 +250,55 @@ function cottage(
     }
 }
 
+// Use visibly different silhouettes instead of shrinking a finished house.
+// This is visual only: the simulation still decides when a home can be used.
+function buildingFrame(
+  part: Put,
+  variant: number,
+  progress: number,
+  snow: boolean,
+  mini: boolean,
+) {
+  const timber = 0x855b3f,
+    sawn = 0xc98e56,
+    footing = snow ? 0xc2c9ba : 0x9b8973;
+  part("box", footing, 0, 0.09, 0, 1.7, 0.28, 1.37);
+  // A pair of beams on the slab makes even a new site read as construction.
+  part("box", sawn, -0.32, 0.25, 0.2, 0.79, 0.09, 0.18);
+  if (!mini) part("box", timber, -0.32, 0.25, 0.39, 0.77, 0.09, 0.14);
+  if (progress < 0.25) {
+    for (const x of [-0.62, 0.62])
+      part("box", timber, x, 0.24, -0.46, 0.16, 0.32, 0.17);
+    return;
+  }
+  const top = Math.min(0.94, 0.38 + progress * 0.78);
+  const postHeight = top - 0.18;
+  for (const x of [-0.64, 0.64]) {
+    for (const z of [-0.45, 0.45])
+      part("box", timber, x, 0.18 + postHeight / 2, z, 0.15, postHeight, 0.16);
+    part("box", sawn, x, top, 0, 0.19, 0.11, 1.07);
+  }
+  // An open front keeps the frame distinct from the walls of an inhabited home.
+  part("box", timber, 0, top, 0.45, 1.46, 0.1, 0.13);
+  if (!mini) part("box", sawn, -0.43, 0.45, 0.47, 0.09, 0.51, 0.1, 0, -0.65);
+  if (progress >= 0.78) {
+    const clay = snow ? 0xf0f0e2 : cottages[variant].roof;
+    // Leave the front clear and show only the rear slope while tiling.
+    part("wedge", clay, 0, 1.25, -0.41, 0.7, 0.56, 1.96, Math.PI / 2);
+    part("box", sawn, 0, 1.51, -0.08, 1.88, 0.1, 0.13);
+  }
+}
+
+function cottageScaffold(part: Put, mini: boolean) {
+  const wood = 0x98603f,
+    plank = 0xd5a36d;
+  for (const x of [-0.76, 0.76])
+    part("box", wood, x, 0.65, 0.91, 0.11, 1.27, 0.12);
+  part("box", plank, 0, 0.79, 0.86, 1.65, 0.085, 0.31);
+  part("box", wood, 0, 1.11, 0.92, 1.64, 0.07, 0.085);
+  if (!mini) part("box", wood, 0.4, 0.41, 0.92, 0.085, 0.73, 0.09, 0, 0.64);
+}
+
 function sanctuary(
   part: Put,
   t: number,
@@ -392,6 +441,133 @@ function harbor(
   add("wedge", 0xe9a64a, mx + 0.17, y + 1.88, mz, 0.34, 0.16, 0.04);
 }
 
+// A pruned, spreading orchard tree. Its crown marks the food site even when
+// the villagers have picked it clean; fruit, not tree size, shows ripeness.
+function fruitTree(
+  put: Put,
+  x: number,
+  y: number,
+  z: number,
+  a: number,
+  stock: number,
+  sway: number,
+  snow: boolean,
+  mini: boolean,
+) {
+  const wood = 0x684d3c,
+    branch = 0x856347;
+  if (mini) {
+    // At map scale the fork and individual fruit would be subpixel. Reuse
+    // existing batches and keep all orchards to three instances or fewer.
+    put("box", wood, x, y + 0.33 * a, z, 0.23 * a, 0.69 * a, 0.23 * a);
+    put(
+      "stone",
+      snow ? 0xd5e4d7 : 0x7d9952,
+      x,
+      y + 0.91 * a,
+      z,
+      1.94 * a,
+      0.75 * a,
+      1.41 * a,
+      0.08,
+    );
+    if (stock >= 1)
+      put(
+        "fir",
+        0xf2a342,
+        x - 0.31 * a,
+        y + 0.84 * a,
+        z + 0.58 * a,
+        0.39 * a,
+        0.31 * a,
+        0.33 * a,
+        0,
+        Math.PI,
+      );
+    return;
+  }
+  put("pole", wood, x, y + 0.3 * a, z, 0.29 * a, 0.65 * a, 0.27 * a);
+  for (const side of [-1, 1]) {
+    put(
+      "pole",
+      branch,
+      x + side * 0.2 * a,
+      y + 0.57 * a,
+      z,
+      0.16 * a,
+      0.63 * a,
+      0.17 * a,
+      0,
+      -side * 0.72,
+    );
+  }
+  const crownX = x + sway * a * 0.42;
+  put(
+    "stone",
+    snow ? 0x52796b : 0x3f7850,
+    crownX - 0.43 * a,
+    y + 0.9 * a,
+    z + 0.13 * a,
+    1.05 * a,
+    0.62 * a,
+    1.0 * a,
+    0.17,
+  );
+  put(
+    "stone",
+    snow ? 0x91ad97 : 0x669350,
+    crownX + 0.4 * a,
+    y + 0.93 * a,
+    z + 0.05 * a,
+    1.1 * a,
+    0.66 * a,
+    0.98 * a,
+    -0.16,
+  );
+  put(
+    "stone",
+    snow ? 0xe9f0e2 : 0x93af60,
+    crownX - 0.03 * a,
+    y + 1.05 * a,
+    z - 0.24 * a,
+    1.15 * a,
+    0.56 * a,
+    1.01 * a,
+    -0.12,
+  );
+
+  // The three exposed positions read from different orbit angles; an empty
+  // tree never suggests a harvest, including in the low-detail archipelago.
+  const ripe = stock >= 7 ? 3 : stock >= 3 ? 2 : stock >= 1 ? 1 : 0;
+  if (ripe >= 1)
+    put(
+      "ball",
+      0xf2a342,
+      crownX - 0.38 * a,
+      y + 0.81 * a,
+      z + 0.54 * a,
+      0.3 * a,
+    );
+  if (ripe >= 2)
+    put(
+      "ball",
+      0xdc6942,
+      crownX + 0.7 * a,
+      y + 0.98 * a,
+      z + 0.36 * a,
+      0.3 * a,
+    );
+  if (ripe >= 3)
+    put(
+      "ball",
+      0xf0a34c,
+      crownX + 0.08 * a,
+      y + 1.03 * a,
+      z - 0.66 * a,
+      0.31 * a,
+    );
+}
+
 export function models(scene: T.Object3D) {
   const b = batch(scene, 1450),
     add = b.put;
@@ -436,7 +612,10 @@ export function models(scene: T.Object3D) {
       }
       const k = 0.7 + ((i * 37) % 31) * 0.014,
         sway = 0.048 * Math.sin(t * 1.8 + i);
-      if (kind === "Arbre" || kind === "Verger") {
+      if (kind === "Verger") {
+        if (stock < 0) return;
+        fruitTree(add, x, y, z, k * v.built, stock, sway, snow, miniature);
+      } else if (kind === "Arbre") {
         if (stock < 1 && !v.fire) {
           if (stock >= 0) add("pole", brown, x, y, z, 0.22, 0.38, 0.22);
           return;
@@ -445,13 +624,7 @@ export function models(scene: T.Object3D) {
         if (miniature) {
           add(
             i % 3 ? "stone" : "fir",
-            snow
-              ? 0xd4eaf3
-              : kind === "Verger"
-                ? 0xff9d23
-                : i % 2
-                  ? 0x318647
-                  : 0x65b431,
+            snow ? 0xd4eaf3 : i % 2 ? 0x318647 : 0x65b431,
             x,
             y + 0.98 * a,
             z,
@@ -463,7 +636,7 @@ export function models(scene: T.Object3D) {
           return;
         }
         add("pole", brown, x, y + 0.45 * a, z, 0.21 * a, a, 0.21 * a, 0, sway);
-        if (i % 3 === 0 && kind === "Arbre") {
+        if (i % 3 === 0) {
           for (let j = 0; j < 3; j++)
             add(
               "fir",
@@ -497,16 +670,6 @@ export function models(scene: T.Object3D) {
               0.95 * a,
               i + j,
             );
-          if (kind === "Verger")
-            for (let j = -1; j < 2; j++)
-              add(
-                "ball",
-                0xff4733,
-                x + j * 0.26 + sway,
-                y + (1.15 + 0.22 * j) * a,
-                z + 0.5 * a,
-                0.173 * a,
-              );
         }
       } else if (kind === "Roche") {
         if (stock < 1) return;
@@ -562,9 +725,11 @@ export function models(scene: T.Object3D) {
           );
       } else {
         const shrine = kind === "Sanctuaire";
-        const a =
-          v.built *
-          (shrine ? 1.47 + 0.13 * (s.level - 3) : 0.84 + tier * 0.065);
+        const upgrade = !shrine && tier > 1 && v.built < 1;
+        const displayTier = upgrade ? tier - 1 : tier;
+        const a = shrine
+          ? v.built * (1.47 + 0.13 * (s.level - 3))
+          : 0.84 + displayTier * 0.065;
         const part: Put = (
           m,
           c,
@@ -582,16 +747,21 @@ export function models(scene: T.Object3D) {
         else {
           const variant =
             Math.abs(Math.round(x * 11) + Math.round(z * 7)) % cottages.length;
-          cottage(
-            part,
-            variant,
-            tier,
-            v.built === 1,
-            t,
-            night,
-            snow,
-            miniature,
-          );
+          if (v.built < 1 && !upgrade) {
+            buildingFrame(part, variant, v.built, snow, miniature);
+          } else {
+            cottage(
+              part,
+              variant,
+              displayTier,
+              !upgrade,
+              t,
+              night,
+              snow,
+              miniature,
+            );
+            if (upgrade) cottageScaffold(part, miniature);
+          }
         }
       }
       if (v.fire)

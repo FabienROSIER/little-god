@@ -315,7 +315,11 @@ export function view(
     snowCover(snow);
     update(world, clock, day < 0.49, paused ? 0 : dt, snow);
     drawThreats(run, clock, snow);
-    fx.draw(paused ? 0 : dt);
+    fx.draw(
+      paused ? 0 : dt,
+      !title && !fixed ? world : undefined,
+      size / innerHeight,
+    );
     shadowTimer -= dt;
     if (shadowTimer <= 0) {
       renderer.shadowMap.needsUpdate = true;

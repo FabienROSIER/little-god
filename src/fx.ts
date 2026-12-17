@@ -1,6 +1,8 @@
 import * as T from "three";
 import { batch } from "./models";
 import { height, type Point } from "./world";
+import type { State } from "./sim";
+import { deliveryMotion, parcelPose } from "./delivery-motion";
 import type R from "@dimforge/rapier3d-compat";
 import { impactRadius, SITE_AREA } from "./spell-area";
 const colors = [
@@ -120,9 +122,89 @@ export function effects(scene: T.Scene, seed: number) {
         }
       });
   }
+  const receipts = deliveryMotion();
   let remainder = 0;
-  function draw(dt: number) {
+  function draw(dt: number, village?: State, worldPerPixel = 0) {
     particles.reset();
+    // At most twelve instances, all sharing the same existing low-poly shape.
+    // No extra draw per villager, label, texture or particle physics.
+    for (const p of receipts.frame(village, dt)) {
+      const pose = parcelPose(p, reduced.matches);
+      const k = pose.scale * Math.max(0.82, Math.min(1.48, worldPerPixel * 22));
+      const x = p.x + p.dx * pose.along,
+        z = p.z + p.dz * pose.along;
+      const y = p.ground + pose.lift;
+      const put = particles.put;
+      if (p.kind === "Arbre") {
+        for (const side of [-1, 1]) {
+          put(
+            "stone",
+            0x9a5a32,
+            x,
+            y,
+            z + side * 0.079 * k,
+            0.61 * k,
+            0.18 * k,
+            0.19 * k,
+          );
+          put(
+            "stone",
+            0xf0c27e,
+            x + 0.263 * k,
+            y,
+            z + side * 0.079 * k,
+            0.09 * k,
+            0.135 * k,
+            0.15 * k,
+          );
+        }
+      } else if (p.kind === "Roche") {
+        put(
+          "stone",
+          0x75889b,
+          x - 0.09 * k,
+          y,
+          z,
+          0.39 * k,
+          0.26 * k,
+          0.33 * k,
+          0.6,
+        );
+        put(
+          "stone",
+          0xb5c4c6,
+          x + 0.12 * k,
+          y + 0.07 * k,
+          z - 0.04 * k,
+          0.32 * k,
+          0.24 * k,
+          0.28 * k,
+          1.8,
+        );
+      } else {
+        put("stone", 0xac7948, x, y, z, 0.46 * k, 0.22 * k, 0.38 * k);
+        put(
+          "stone",
+          p.kind === "Champ" ? 0xe9bb55 : 0xe26538,
+          x - 0.07 * k,
+          y + 0.12 * k,
+          z,
+          0.23 * k,
+          0.18 * k,
+          0.22 * k,
+        );
+        put(
+          "stone",
+          p.kind === "Champ" ? 0xe9bb55 : 0xe88e40,
+          x + 0.08 * k,
+          y + 0.12 * k,
+          z,
+          0.22 * k,
+          0.16 * k,
+          0.19 * k,
+        );
+      }
+    }
     for (let n = scars.length - 1; n >= 0; n--) {
       const scar = scars[n];
       if ((scar.life -= dt) <= 0) {
@@ -271,6 +353,7 @@ export function effects(scene: T.Scene, seed: number) {
     particles.flush();
   }
   function clear() {
+    receipts.reset();
     for (const event of events) release(event);
     events.length = 0;
     scars.length = 0;
@@ -278,5 +361,5 @@ export function effects(scene: T.Scene, seed: number) {
     bodies = [];
     flash.intensity = 0;
   }
-  return { draw, burst, ready, clear };
+  return { draw, burst, ready, clear, resetDeliveries: receipts.reset };
 }
