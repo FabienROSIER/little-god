@@ -1,4 +1,10 @@
 import { random, height, dist, type Point } from "./world.ts";
+import {
+  LIGHTNING_AREA,
+  METEOR_AREA,
+  PEOPLE_AREA,
+  SITE_AREA,
+} from "./spell-area.ts";
 export const powers = [
   "Pluie",
   "Végétation",
@@ -146,7 +152,7 @@ export const belief = (s: State) =>
   s.people.reduce((v, p) => v + p.faith, 0) / Math.max(1, s.people.length);
 export function effect(s: State, i: number, q: Point) {
   const near = s.sites.filter(
-    (b) => b.stock >= 0 && dist(b, q) < (i === 5 ? 2.45 : 3.3),
+    (b) => b.stock >= 0 && dist(b, q) < (i === 5 ? METEOR_AREA : SITE_AREA),
   );
   const fires = near.filter((b) => b.fire);
   const before = s.sites.length;
@@ -171,7 +177,12 @@ export function effect(s: State, i: number, q: Point) {
   for (const b of near) {
     if (i === 0) b.fire = 0;
     if (i <= 1 && b.stock >= 0) b.stock = Math.min(15, b.stock + 5);
-    if (i === 4 && b.stock >= 0 && dist(b, q) < 1.55 && b.kind !== "Roche") {
+    if (
+      i === 4 &&
+      b.stock >= 0 &&
+      dist(b, q) < LIGHTNING_AREA &&
+      b.kind !== "Roche"
+    ) {
       damaged++;
       b.fire = 125;
       b.built = Math.max(0.08, b.built - 0.28);
@@ -212,7 +223,7 @@ export function effect(s: State, i: number, q: Point) {
     s.birth = Math.max(s.birth, s.recovery);
   }
   for (const p of s.people)
-    if (dist(p, q) < 4) {
+    if (dist(p, q) < PEOPLE_AREA) {
       if (i === 3) {
         p.bless = 350;
         p.fatigue = Math.max(0, p.fatigue - 50);
@@ -276,7 +287,7 @@ export function cast(s: State, i: number, q: Point) {
     height(s.seed, q.x, q.z) < 0.1
   )
     return false;
-  if (i === 3 && !s.people.some((p) => dist(p, q) < 4)) return false;
+  if (i === 3 && !s.people.some((p) => dist(p, q) < PEOPLE_AREA)) return false;
   if (i === 2 && s.food >= 70 + 70 * s.level) return false;
   const wish = request(s),
     count = s.sites.length;

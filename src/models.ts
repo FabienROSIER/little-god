@@ -1,13 +1,34 @@
 import * as T from "three";
 import { height, random } from "./world";
 import type { State, Person } from "./sim";
+// One unit right-triangular prism, shared by every roof slope, awning and sail.
+// The high edge is at local -X; reversing the yaw gives the other slope.
+function wedgeGeometry() {
+  const g = new T.BufferGeometry();
+  g.setAttribute(
+    "position",
+    new T.Float32BufferAttribute(
+      [
+        -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, -0.5, -0.5, 0.5,
+        -0.5, -0.5, -0.5, 0.5, -0.5,
+      ],
+      3,
+    ),
+  );
+  g.setIndex([
+    0, 1, 2, 3, 5, 4, 0, 3, 4, 0, 4, 1, 0, 2, 5, 0, 5, 3, 1, 4, 5, 1, 5, 2,
+  ]);
+  const faces = g.toNonIndexed();
+  faces.computeVertexNormals();
+  return faces;
+}
 const shapes = {
   stone: new T.DodecahedronGeometry(0.5),
   ball: new T.IcosahedronGeometry(0.5, 1),
   box: new T.BoxGeometry(),
   pole: new T.CylinderGeometry(0.4, 0.5, 1, 7),
   fir: new T.ConeGeometry(0.5, 1, 8),
-  roof: new T.CylinderGeometry(0.34, 0.71, 1, 4).rotateY(Math.PI / 4),
+  wedge: wedgeGeometry(),
   light: new T.SphereGeometry(0.5, 6, 4),
   tile: new T.BoxGeometry(),
 };
@@ -140,6 +161,237 @@ export function decorate(scene: T.Object3D, s: State) {
 }
 const brown = 0x61352c,
   cream = 0xffe4ad;
+type Put = ReturnType<typeof batch>["put"];
+const cottages = [
+  { wash: 0xf0d4a3, roof: 0xb7563e, ridge: 0xe59869, shutter: 0x417e77 },
+  { wash: 0xe6c6a4, roof: 0xc5794e, ridge: 0xedb081, shutter: 0x58766d },
+  { wash: 0xf0ddbb, roof: 0x9e5147, ridge: 0xcd8064, shutter: 0x386e78 },
+] as const;
+
+function cottage(
+  part: Put,
+  variant: number,
+  tier: number,
+  complete: boolean,
+  t: number,
+  night: boolean,
+  snow: boolean,
+  mini: boolean,
+) {
+  const c = cottages[variant],
+    timber = 0x674737;
+  part("box", 0x9b8973, 0, 0.09, 0, 1.7, 0.28, 1.37);
+  part("box", c.wash, 0, 0.57, 0, 1.49, 0.83, 1.18);
+  part("box", timber, 0, 0.96, 0, 1.85, 0.1, 1.45);
+  const clay = snow ? 0xf5f2e5 : c.roof;
+  // The roof is lower than a tree canopy, with the ridge slightly behind the door.
+  part("wedge", clay, 0, 1.25, 0.35, 0.82, 0.56, 1.96, -Math.PI / 2);
+  part("wedge", clay, 0, 1.25, -0.41, 0.7, 0.56, 1.96, Math.PI / 2);
+  part("box", snow ? 0xffffff : c.ridge, 0, 1.53, -0.06, 1.97, 0.09, 0.15);
+  const flue = variant === 1 ? -0.53 : 0.53;
+  part("box", c.wash, flue, 1.47, -0.24, 0.23, 0.69, 0.24);
+  part("box", 0x794736, flue, 1.84, -0.24, 0.3, 0.1, 0.31);
+  part("box", timber, 0, 0.48, 0.604, 0.34, 0.66, 0.09);
+  part("box", 0xdcb98a, 0, 0.12, 0.76, 0.57, 0.18, 0.28);
+  if (tier >= 2) {
+    const deep = tier >= 3;
+    part(
+      "wedge",
+      c.shutter,
+      0,
+      0.87,
+      deep ? 0.84 : 0.74,
+      deep ? 0.62 : 0.34,
+      0.18,
+      0.86,
+      -Math.PI / 2,
+    );
+  }
+  if (mini) {
+    if (night) part("tile", 0xffcb71, 0.49, 0.62, 0.6, 0.24, 0.27, 0.06);
+    return;
+  }
+  // Wide painted shutters read at phone scale; no tiny mullions or roof tiles.
+  for (const side of [-1, 1]) {
+    part("box", c.shutter, side * 0.49, 0.63, 0.608, 0.44, 0.32, 0.065);
+    part(
+      night ? "tile" : "box",
+      night ? 0xffcb71 : 0x354e53,
+      side * 0.49,
+      0.63,
+      0.644,
+      0.205,
+      0.26,
+      0.032,
+    );
+    part("box", c.wash, side * 0.49, 0.45, 0.64, 0.45, 0.06, 0.14);
+    part("box", c.shutter, side * 0.749, 0.64, -0.1, 0.045, 0.28, 0.31);
+    if (tier >= 3) {
+      part("pole", timber, side * 0.35, 0.44, 1.05, 0.08, 0.69, 0.08);
+      part("box", 0xa96447, side * 0.51, 0.36, 0.74, 0.31, 0.14, 0.2);
+      part("stone", 0x698757, side * 0.51, 0.47, 0.75, 0.33, 0.19, 0.2);
+    }
+  }
+  part("box", 0xa4704c, 0, 0.46, 0.653, 0.24, 0.56, 0.035);
+  if (complete)
+    for (let j = 0; j < 3; j++) {
+      const u = (t * 0.35 + j / 3 + variant * 0.27) % 1;
+      const puff = 0.17 * Math.sin(Math.PI * u);
+      part(
+        "ball",
+        0xeee7d9,
+        flue + 0.38 * u,
+        1.91 + 0.84 * u,
+        -0.24,
+        puff,
+        puff,
+        puff,
+      );
+    }
+}
+
+function sanctuary(
+  part: Put,
+  t: number,
+  crowned: boolean,
+  night: boolean,
+  snow: boolean,
+  mini: boolean,
+) {
+  const sandstone = 0xe4c898,
+    aged = 0xa88968,
+    lapis = 0x236f73,
+    brass = 0xd49a4e;
+  // An open, four-sided solar gate, deliberately not a taller version of a house.
+  part("box", aged, 0, 0.08, 0, 1.84, 0.28, 1.43);
+  part("box", sandstone, 0, 0.25, -0.03, 1.67, 0.16, 1.27);
+  part("box", sandstone, 0, 0.12, 0.72, 0.88, 0.18, 0.35);
+  for (const x of [-0.59, 0.59]) {
+    part("box", lapis, x, 0.42, 0, 0.42, 0.21, 0.91);
+    for (const z of [-0.31, 0.31])
+      part("box", sandstone, x, 1.17, z, 0.245, 1.43, 0.26);
+    part("box", brass, x, 1.86, 0, 0.4, 0.17, 0.88);
+    if (!mini) part("box", lapis, x, 1.19, 0.448, 0.09, 1.01, 0.04);
+  }
+  part("box", lapis, 0, 2.01, 0, 1.86, 0.22, 1.01);
+  part("box", snow ? 0xecf5e9 : sandstone, 0, 2.16, 0, 1.67, 0.1, 0.9);
+  part("box", lapis, 0, 2.4, 0, 0.34, 0.41, 0.38);
+  part("stone", brass, 0, 2.82, 0, 0.91, 0.9, 0.34);
+  for (const z of [-0.137, 0.137])
+    part("light", 0xffda7a, 0, 2.82, z, 0.61, 0.58, 0.14);
+  for (let j = 0; j < 8; j++) {
+    if (j === 6) continue; // the lower ray is the stone support
+    const angle = (j * Math.PI) / 4;
+    part(
+      "box",
+      brass,
+      0.53 * Math.cos(angle),
+      2.82 + 0.53 * Math.sin(angle),
+      0,
+      0.235,
+      0.095,
+      0.115,
+      0,
+      angle,
+    );
+  }
+  if (!mini) {
+    part("box", aged, 0, 0.43, 0.04, 0.54, 0.23, 0.43);
+    part("box", lapis, 0, 0.58, 0.04, 0.65, 0.09, 0.5);
+    part(night ? "light" : "stone", 0xf3b665, 0, 0.73, 0.04, 0.22, 0.29, 0.22);
+  }
+  if (crowned) {
+    const base = 3.74 + 0.07 * Math.sin(t * 2);
+    for (let j = 0; j < 12; j++) {
+      const angle = t * 0.6 + (j * Math.PI) / 6,
+        x = 0.64 * Math.cos(angle),
+        z = 0.64 * Math.sin(angle);
+      part("tile", 0xffd961, x, base, z, 0.15, 0.17, 0.39, -angle);
+      if (j % 2 === 0) {
+        part("fir", 0xffb226, x, base + 0.2, z, 0.42, 0.47, 0.42);
+        if (!mini) part("light", 0xffffcf, x, base + 0.44, z, 0.14, 0.1, 0.14);
+      }
+    }
+  }
+}
+
+function harbor(
+  add: Put,
+  coast: number,
+  t: number,
+  night: boolean,
+  mini: boolean,
+) {
+  const wood = 0x956847,
+    pale = 0xbc8b5d,
+    tar = 0x615044;
+  // Follow the existing south-beach approach. The widened head faces the mooring.
+  if (mini) {
+    add("box", wood, 0, 0.25, coast + 0.73, 1.17, 0.18, 2.61);
+    add("box", pale, 0.16, 0.33, coast + 1.82, 1.49, 0.09, 0.42);
+  } else {
+    add("box", tar, 0, 0.16, coast + 0.73, 0.94, 0.17, 2.59);
+    for (let j = 0; j < 12; j++) {
+      const head = j >= 10;
+      add(
+        "box",
+        j % 3 ? pale : 0xac7a53,
+        head ? 0.15 : 0,
+        0.26,
+        coast - 0.48 + j * 0.22,
+        head ? 1.48 : 1.17,
+        0.16,
+        0.2,
+      );
+    }
+  }
+  for (let j = 0; j < 3; j++) {
+    for (const side of [-1, 1]) {
+      const x = side === 1 && j === 2 ? 0.83 : side * 0.54,
+        z = coast - 0.39 + j * 1.14;
+      add("pole", tar, x, 0.16, z, 0.14, 0.88, 0.14);
+      if (!mini && j !== 1)
+        add("pole", 0xe4c593, x, 0.59, z, 0.145, 0.12, 0.145);
+    }
+  }
+  if (night)
+    add("light", 0xffc974, -0.54, 0.69, coast + 1.89, 0.17, 0.23, 0.17);
+  const y = 0.19 + 0.038 * Math.sin(2 * t),
+    z = coast + 1;
+  add("stone", tar, 1.25, y, z, 0.88, 0.56, 2.08);
+  add("stone", 0x427b79, 1.25, y + 0.115, z, 0.85, 0.3, 2.01);
+  if (!mini) add("box", pale, 1.25, y + 0.24, z + 0.37, 0.47, 0.07, 0.25);
+  const mx = 1.12,
+    mz = z + 0.055,
+    yaw = 0.93,
+    dx = Math.cos(yaw),
+    dz = -Math.sin(yaw);
+  add("pole", tar, mx, y + 1.0, mz, 0.085, 1.92, 0.085);
+  add(
+    "wedge",
+    0xffebbd,
+    mx + dx * 0.57,
+    y + 1.08,
+    mz + dz * 0.57,
+    1.14,
+    1.42,
+    0.055,
+    yaw,
+  );
+  add(
+    "wedge",
+    0xcf6950,
+    mx - dx * 0.35,
+    y + 0.91,
+    mz - dz * 0.35,
+    0.7,
+    0.94,
+    0.052,
+    yaw + Math.PI,
+  );
+  add("wedge", 0xe9a64a, mx + 0.17, y + 1.88, mz, 0.34, 0.16, 0.04);
+}
+
 export function models(scene: T.Object3D) {
   const b = batch(scene, 1450),
     add = b.put;
@@ -148,7 +400,9 @@ export function models(scene: T.Object3D) {
     { x: number; z: number; yaw: number; stride: number }
   >();
   let windmill = 0,
-    last = 0;
+    last = 0,
+    coastSeed: number | undefined,
+    coast = 6;
   return (
     s: State,
     t: number,
@@ -307,141 +561,37 @@ export function models(scene: T.Object3D) {
             1.42,
           );
       } else {
-        const shrine = kind === "Sanctuaire",
-          a =
-            v.built *
-            (shrine ? 1.47 + 0.13 * (s.level - 3) : 0.84 + tier * 0.065);
-        const roof = shrine
-          ? 0x147283
-          : [0xb6422a, 0xd78027, 0x37658a, 0xc35331][(i + (x > 0 ? 2 : 0)) % 4];
-        function part(
-          m: Shape,
-          c: number,
-          u: number,
-          h: number,
-          w: number,
-          l: number,
-          H: number,
-          D: number,
-        ) {
-          add(m, c, x + u, y + h * a, z + w, l, H * a, D);
-        }
-        part("box", 0x8e7966, 0, 0.05, 0, 1.7, 0.35, 1.37);
-        part("box", cream, 0, 0.64, 0, 1.48, 1, 1.19);
-        for (const j of [-1, 1]) {
-          for (const f of [-1, 1])
-            part("box", brown, 0.72 * j, 0.62, 0.58 * f, 0.1, 1.1, 0.1);
-          part("box", brown, 0.47 * j, 0.7, 0.603, 0.29, 0.35, 0.05);
-          part(
-            night ? "tile" : "box",
-            night ? 0xffd344 : 0x386069,
-            0.47 * j,
-            0.7,
-            0.636,
-            0.21,
-            0.25,
-            0.04,
+        const shrine = kind === "Sanctuaire";
+        const a =
+          v.built *
+          (shrine ? 1.47 + 0.13 * (s.level - 3) : 0.84 + tier * 0.065);
+        const part: Put = (
+          m,
+          c,
+          u,
+          h,
+          w,
+          W,
+          H = W,
+          D = W,
+          yaw = 0,
+          roll = 0,
+          pitch = 0,
+        ) => add(m, c, x + u, y + h * a, z + w, W, H * a, D, yaw, roll, pitch);
+        if (shrine) sanctuary(part, t, !!s.crowned, night, snow, miniature);
+        else {
+          const variant =
+            Math.abs(Math.round(x * 11) + Math.round(z * 7)) % cottages.length;
+          cottage(
+            part,
+            variant,
+            tier,
+            v.built === 1,
+            t,
+            night,
+            snow,
+            miniature,
           );
-          part("box", brown, 0.47 * j, 0.7, 0.66, 0.032, 0.27, 0.02);
-          part("box", brown, 0.74 * j, 0.62, 0, 0.05, 0.38, 0.34);
-          part("box", 0xe8a23a, 0.74 * j, 0.2, 0, 0.13, 0.13, 1.4);
-        }
-        part("box", brown, 0, 0.48, 0.61, 0.43, 0.75, 0.1);
-        part("box", 0xa65c32, 0, 0.45, 0.67, 0.31, 0.64, 0.04);
-        part("box", 0xe6b579, 0, 0.13, 0.79, 0.62, 0.23, 0.27);
-        part("box", brown, 0, 1.09, 0, 1.94, 0.18, 1.68);
-        part("roof", roof, 0, 1.46, 0, 2.06, 0.72, 1.82);
-        part(
-          "roof",
-          snow ? 0xf9ffff : shrine ? 0x21a598 : 0xf58d37,
-          0,
-          1.88,
-          0,
-          1.14,
-          0.28,
-          1,
-        );
-        part("box", 0xffbf55, 0, 2.03, 0, 0.64, 0.09, 0.53);
-        if (shrine) {
-          if (s.crowned) {
-            const base = y + 3.68 * a + 0.12 * Math.sin(t * 2);
-            for (let j = 0; j < 12; j++) {
-              const angle = t * 0.6 + (j * Math.PI) / 6,
-                u = x + 0.64 * Math.cos(angle),
-                v = z + 0.64 * Math.sin(angle);
-              add("tile", 0xffd961, u, base, v, 0.15, 0.23, 0.39, -angle);
-              if (j % 2 === 0) {
-                add("fir", 0xffb226, u, base + 0.29, v, 0.42, 0.71, 0.42);
-                add("light", 0xffffcf, u, base + 0.64, v, 0.14);
-              }
-            }
-          }
-          part("box", 0x16465b, 0, 2.1, 0, 0.81, 0.56, 0.78);
-          part("roof", 0x24918e, 0, 2.54, 0, 1.45, 0.49, 1.32);
-          part("box", 0xf4bf56, 0, 2.79, 0, 0.75, 0.11, 0.68);
-          part(
-            "light",
-            0xffdc64,
-            0,
-            3.18 + 0.05 * Math.sin(t * 2),
-            0,
-            0.41,
-            0.42,
-            0.41,
-          );
-          for (let k = 0; k < 12; k++) {
-            const angle = (k * Math.PI) / 6 + t * 0.24;
-            add(
-              "tile",
-              0xffc553,
-              x + 0.48 * Math.cos(angle),
-              y + 3.18 * a + 0.48 * Math.sin(angle),
-              z,
-              0.16,
-              0.046,
-              0.06,
-              0,
-              angle,
-            );
-          }
-        } else {
-          part("box", 0x946254, 0.59, 1.73, -0.22, 0.25, 0.84, 0.27);
-          part("box", brown, 0.59, 2.15, -0.22, 0.34, 0.13, 0.34);
-          if (tier >= 3) {
-            part("roof", roof, 0, 0.91, 0.86, 0.92, 0.19, 0.63);
-            for (const j of [-1, 1]) {
-              part("pole", brown, j * 0.34, 0.47, 1.03, 0.07, 0.87, 0.07);
-              part("box", 0x90503a, j * 0.52, 0.48, 0.72, 0.33, 0.13, 0.19);
-              for (let f = -1; f <= 1; f++)
-                part(
-                  "ball",
-                  f ? 0xf67470 : 0xffe6a3,
-                  j * 0.52 + f * 0.115,
-                  0.58,
-                  0.72,
-                  0.115,
-                  0.118,
-                  0.11,
-                );
-            }
-          }
-          if (tier >= 2 && i % 2) {
-            part("pole", brown, 0, 2.35, 0, 0.055, 0.73, 0.055);
-            part("box", 0xffce52, 0.22, 2.55, 0, 0.48, 0.26, 0.055);
-          }
-
-          if (v.built === 1)
-            for (let j = 0; j < 3; j++) {
-              const u = (t * 0.35 + j / 3 + i) % 1;
-              add(
-                "ball",
-                0xeee7d5,
-                x + 0.59 + 0.52 * u,
-                y + 2.18 * a + u,
-                z - 0.22,
-                0.19 * Math.sin(Math.PI * u),
-              );
-            }
         }
       }
       if (v.fire)
@@ -471,22 +621,12 @@ export function models(scene: T.Object3D) {
         );
       }
     if (s.level >= 3) {
-      // A landing stage on the south beach, where the path reaches the sea.
-      let coast = 6;
-      while (coast < 11 && height(s.seed, 0, coast) > 0.12) coast += 0.08;
-      for (let j = 0; j < 12; j++) {
-        const z = coast - 0.48 + j * 0.22;
-        add("box", j % 2 ? 0xa66636 : 0xc98644, 0, 0.26, z, 1.22, 0.17, 0.2);
-        if (j % 3 === 0)
-          for (const d of [-1, 1])
-            add("pole", brown, 0.58 * d, 0.12, z, 0.13, 0.86, 0.14);
+      if (coastSeed !== s.seed) {
+        coastSeed = s.seed;
+        coast = 6;
+        while (coast < 11 && height(s.seed, 0, coast) > 0.12) coast += 0.08;
       }
-      const y = 0.39 + 0.05 * Math.sin(t * 2);
-      add("stone", brown, 1.25, y, coast + 1, 0.89, 0.64, 2.1);
-      add("pole", brown, 1.25, y + 0.98, coast + 1, 0.09, 2, 0.09);
-      add("box", cream, 1.25, y + 1.12, coast + 1, 1.18, 1.22, 0.095, 0.34);
-      add("box", 0xdf623b, 1.25, y + 1.18, coast + 1, 1.22, 0.31, 0.14, 0.34);
-      add("box", 0xffbc39, 1.52, y + 1.94, coast + 1, 0.55, 0.28, 0.05);
+      harbor(add, coast, t, night, miniature);
     }
     if (miniature) {
       b.flush();
