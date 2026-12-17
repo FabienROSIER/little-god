@@ -161,6 +161,14 @@ dialog.addEventListener(
   true,
 );
 dialog.addEventListener(
+  "mousedown",
+  (event) => {
+    // The compatibility mouse sequence must not steal focus from Retour.
+    if (ignoreOpeningTap) event.preventDefault();
+  },
+  true,
+);
+dialog.addEventListener(
   "click",
   (event) => {
     if (ignoreOpeningTap && event.detail > 0) {
@@ -196,8 +204,10 @@ function modal(
     b.onclick = fn;
     article.append(b);
   }
+  const close = el("#close") as HTMLButtonElement;
+  close.autofocus = openedOnPointerUp;
   dialog.showModal();
-  if (openedOnPointerUp) el("#close").focus();
+  if (openedOnPointerUp) close.focus();
 }
 el("#close").onclick = () => dialog.close();
 const fps = el("#fps");
