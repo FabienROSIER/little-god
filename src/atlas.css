@@ -193,8 +193,26 @@ main #archipel.danger {
     font-size: 12px;
     padding: 5px 9px;
   }
+  #archipel:not(.danger) {
+    font-size: 0;
+    inline-size: 44px;
+    min-block-size: 44px;
+    padding: 3px;
+  }
+  #archipel:not(.danger)::before {
+    content: attr(data-compact);
+    font-size: 12px;
+  }
   #main #journal {
-    max-width: calc(100vw - 253px);
+    max-width: min(calc(100vw - 208px), 250px);
+    min-height: 42px;
+    line-height: 1.16;
+    white-space: normal;
+    text-overflow: clip;
+    padding: 4px 6px;
+  }
+  #main:has(#archipel.danger) #journal {
+    max-width: calc(100vw - 228px);
   }
 }
 @media (max-aspect-ratio: 11/10) {

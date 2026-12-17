@@ -30,8 +30,10 @@
         </svg>
         <h1>LITTLE<br /><strong>GOD</strong></h1>
         <p>✦ &nbsp; LES ÎLES DU CIEL &nbsp; ✦</p>
-        <button id="resume" hidden>Continuer</button>
-        <button id="new">Nouvelle partie</button>
+        <button id="resume" disabled hidden>Continuer</button>
+        <button id="new" disabled>Nouvelle partie</button>
+        <p id="startup-error" role="alert" hidden></p>
+        <button id="retry-start" hidden>Réessayer</button>
       </div>
     </section>
     <main id="main" hidden>
@@ -85,6 +87,6 @@
       <article></article>
       <button id="close">Retour</button>
     </dialog>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

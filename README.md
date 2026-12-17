@@ -6,7 +6,7 @@ Jeu de divinité en 3D pour navigateur WebGL 2. Le village construit, récolte e
 
 - Ouvrez [GitHub Pages](https://fabienrosier.github.io/little-god/) et choisissez **Nouvelle partie** ou **Continuer**. Une nouvelle île remplace la sauvegarde après confirmation.
 - Glissez pour tourner, pincez pour zoomer, déplacez deux doigts pour translater. Sur ordinateur, utilisez le clic droit pour déplacer la vue et la molette pour zoomer. Les flèches permettent aussi de tourner et zoomer.
-- Touchez un habitant ou un bâtiment pour voir son état. Le bouton de niveau détaille les réserves et le prochain objectif. Touchez le dernier événement pour ouvrir les chroniques.
+- Touchez un habitant ou un bâtiment pour voir son état. Le bouton de niveau et l’aide au-dessus des pouvoirs ouvrent le prochain objectif, le nombre de maisons et une action utile selon l’état du village. Touchez le dernier événement pour ouvrir les chroniques.
 - Sélectionnez une icône ou utilisez les touches 1 à 7, puis touchez la terre. Annulez avec Échap ou en touchant à nouveau le pouvoir. Espace suspend le temps.
 - La pluie met fin à la sécheresse et éteint les feux proches. La végétation restaure les ressources. La nourriture apporte des vivres et la bénédiction accélère le travail. La foudre embrase, le vent déplace le feu et la météorite ravage la zone ciblée.
 - La croyance accélère la recharge. La ferveur cumulée débloque les pouvoirs marqués d’une étoile. Agrandissez le parc de maisons pour atteindre la cité sacrée. En cas d’extinction, utilisez **Repeupler l’île**.
@@ -16,7 +16,7 @@ Les six maisons se répartissent en deux quartiers séparés par une prairie. Le
 
 ## L’archipel
 
-- **Niveau 3** — Le port apparaît. Touchez **Archipel** pour lancer la simulation maritime et révéler neuf îles, dont cinq sous la brume. La carte et le village partagent le temps, la pause, les ressources et la sauvegarde. Les anciennes parties gardent leur capitale.
+- **Niveau 3** — Le port apparaît. Touchez **Archipel** pour lancer la simulation maritime et révéler neuf îles, dont cinq sous la brume. La carte et le village partagent le temps, la pause, les ressources et la sauvegarde. La capitale propose une première expédition vers une île inconnue : voir cette île ne dépense aucune ressource. Les anciennes parties gardent leur capitale.
 - **Niveau 4** — Sur une terre inhabitée, confirmez le départ de cinq habitants. Ouvrez ensuite une route pour recevoir de l’or et les produits locaux. Un navire part toutes les 20 secondes simulées. Les colonies consomment des vivres et peuvent se révolter à zéro loyauté. Envoyez du ravitaillement en cas de pénurie.
 - **Niveau 5** — Touchez une île rivale. Une offrande augmente votre influence. À 50 %, proposez une alliance. À 100 %, proposez le rattachement de l’île. Une offensive coûte des réserves et réduit votre influence. La force dépend de la population et de la croyance de la capitale. La défense l’emporte à égalité.
 - **Invasion** — L’alerte ramène le jeu à vitesse normale. Touchez-la pour rejoindre l’île menacée. Renforcez sa défense ou activez un bouclier avant la fin du compte à rebours. La capitale peut perdre des réserves et de l’or, une colonie peut changer de camp.
@@ -67,7 +67,7 @@ Tenez 90 secondes, avec un froid qui s’intensifie toutes les 30 secondes. Le b
 
 Le panneau de progression du village propose le Grand Hiver comme épreuve facultative. En cas de feu ou de sécheresse, les Chroniques le signalent aussi, sans remplacer la prière ni le pouvoir de pluie.
 
-Chaque victoire donne une **Aube**, dans la limite de trois. Utilisez-la depuis les Chroniques ou depuis les défis pour éteindre les feux du village, lever la sécheresse, recharger l’énergie, ravitailler le grenier et bénir les habitants. Les maisons endommagées doivent encore être reconstruites.
+Chaque victoire au Grand Hiver ou à la Nuit des failles donne une **Aube**, dans la limite de trois. Utilisez-la depuis les Chroniques ou depuis les défis pour éteindre les feux du village, lever la sécheresse, recharger l’énergie, ravitailler le grenier et bénir les habitants. Les maisons endommagées doivent encore être reconstruites.
 
 ## Développement
 

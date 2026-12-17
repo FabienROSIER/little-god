@@ -250,7 +250,7 @@ export function arena(
     menu(
       "☾  " + profile.wins + " VICTOIRE" + (profile.wins <= 1 ? "" : "S"),
       "Les épreuves divines",
-      "Nuit des failles · Associe les symboles pendant trois vagues et bats le gardien. Grand Hiver · Gère le feu et le bois.\nTon île reste intacte. Le Grand Hiver rapporte des Aubes ; la Nuit des failles permet de gagner la couronne du sanctuaire.",
+      "Nuit des failles · Associe les symboles pendant trois vagues et bats le gardien. Grand Hiver · Gère le feu et le bois.\nTon île reste intacte. Chaque épreuve gagnée rapporte une Aube (3 en réserve maximum). La Nuit des failles permet aussi de gagner la couronne du sanctuaire.",
       actions,
     );
   }
@@ -349,7 +349,9 @@ export function arena(
         t.wave +
         "/3\n" +
         (win
-          ? "Aubes en réserve · " + profile.dawns + "/3"
+          ? "Aubes en réserve · " +
+            profile.dawns +
+            "/3 · À utiliser dans les Chroniques du village"
           : t.rifts.some((r) => r.boss)
             ? "Le gardien a frappé. Garde de l’énergie pour ses cinq sceaux ou plus."
             : "Ton village est intact. Essaie une autre stratégie.") +

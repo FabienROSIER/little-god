@@ -73,6 +73,17 @@ export function navigation(
     panel.scrollTop = 0;
     update();
   }
+  function explorationTarget() {
+    return s.realm?.lands
+      .filter((land) => !land.known)
+      .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))
+      .find(
+        (land) =>
+          !s.realm!.ships.some(
+            (fleet) => fleet.to === land.id && fleet.mission === "explore",
+          ),
+      );
+  }
   function open(id: number) {
     if (s.level < 3) {
       controls.modal(
@@ -206,6 +217,11 @@ export function navigation(
     const b = (e.target as HTMLElement).closest("button");
     if (!b || b.disabled) return;
     const k = b.dataset.action!;
+    if (k === "suggest-exploration") {
+      const target = explorationTarget();
+      if (target) select(target.id);
+      return;
+    }
     if (k === "census") {
       const island = s.realm!.lands[selected],
         town = selected ? island.town : s;
@@ -253,10 +269,20 @@ export function navigation(
   function update() {
     const r = s.realm;
     const danger = r && warning(r);
-    $("archipel").textContent = danger
+    const port = $("archipel");
+    port.textContent = danger
       ? "⚠ " + seconds(danger.end - r!.time)
       : "⚓ Archipel";
-    $("archipel").classList.toggle("danger", !!danger);
+    port.dataset.compact = s.level < 3 ? "⚓ 3" : "⚓";
+    port.setAttribute(
+      "aria-label",
+      danger
+        ? "Archipel · attaque en cours"
+        : s.level < 3
+          ? "Archipel · disponible au niveau 3"
+          : "Archipel",
+    );
+    port.classList.toggle("danger", !!danger);
     if (danger && shown !== danger.start) {
       shown = danger.start;
       controls.slow();
@@ -355,19 +381,25 @@ export function navigation(
         "<h2>" +
         greatest +
         "</h2><p>" +
-        stats.population +
-        " habitants · " +
+        r.lands
+          .filter((land) => land.owner === 0)
+          .reduce((sum, land) => sum + land.pop, 0) +
+        " habitants dans ton royaume · " +
         stats.colonies +
-        " îles · " +
+        (stats.colonies === 1 ? " île contrôlée · " : " îles contrôlées · ") +
         stats.allies +
-        " alliées</p>";
+        (stats.allies === 1 ? " île alliée</p>" : " îles alliées</p>");
       html +=
         "<p>" +
-        (s.level < 5
-          ? "Développe la capitale au niveau 5."
-          : r.rank < 10
-            ? "Prochain rang · " + (r.rank - 3) + " îles contrôlées ou alliées."
-            : "Panthéon atteint") +
+        (s.level < 4
+          ? "Prochain jalon : niveau 4 pour fonder une colonie."
+          : s.level < 5
+            ? "Prochain jalon : niveau 5 pour développer ton royaume."
+            : r.rank < 10
+              ? "Prochain rang · " +
+                (r.rank - 3) +
+                " îles contrôlées ou alliées."
+              : "Panthéon atteint") +
         "</p>";
       html +=
         "<p>Territoire · " +
@@ -418,6 +450,22 @@ export function navigation(
           : gods[l.owner] + (pact ? " · alliée" : " · " + temper[l.owner]);
       html = "<h2>" + (l.known ? l.name : "Terre inconnue") + "</h2>";
       const battle = r.ships.find((f) => f.to === selected && hostile(f));
+      if (
+        !l.id &&
+        !battle &&
+        !zoom &&
+        s.level === 3 &&
+        explorationTarget() &&
+        !r.ships.some((fleet) => fleet.god === 0 && fleet.mission === "explore")
+      ) {
+        const first = r.lands.filter((land) => land.known).length <= 4;
+        html +=
+          "<h3>" +
+          (first ? "Première expédition" : "Continuer l’exploration") +
+          "</h3>" +
+          "<p>Révèle une île pour 4 bois et 4 vivres. La colonisation s’ouvre au niveau 4.</p>" +
+          '<button data-action="suggest-exploration">Voir une île à explorer</button>';
+      }
       if (l.known) {
         if (!battle)
           html +=
