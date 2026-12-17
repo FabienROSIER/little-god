@@ -13,10 +13,15 @@ import {
   unlock,
   levels,
   populate,
+  BUILD_MATERIALS,
+  activeHarvestPriority,
+  prioritizeHarvest,
+  windPlan,
+  type HarvestMaterial,
   type Site,
   type Person,
 } from "./sim";
-import { dist, type Point } from "./world";
+import { dist, height, type Point } from "./world";
 import { view } from "./view";
 import { sound, tone } from "./audio";
 import { load, save } from "./save";
@@ -48,21 +53,44 @@ function tap(q: Point, pick?: Person | Site) {
   }
   if (title || pause || dialog.open) return;
   if (power !== -1) {
-    if (!cast(s, power, pick ?? q)) {
-      say(
-        power === 3
-          ? "Visez un groupe d’habitants"
-          : power === 2 && s.food >= 70 + 70 * s.level
-            ? "Grenier plein"
-            : "Visez la terre ferme",
-      );
-      hud();
-      return;
+    const point = pick ?? q;
+    if (power === 6 && height(s.seed, point.x, point.z) >= 0.1) {
+      const plan = windPlan(s, point);
+      if (plan.spread.length) {
+        const places =
+          plan.spread
+            .slice(0, 3)
+            .map(({ kind }) => kind.toLowerCase())
+            .join(", ") + (plan.spread.length > 3 ? " et d’autres sites" : "");
+        modal(
+          "Vent près d’un feu",
+          "Le vent éteindra le feu visé mais le propagera vers : " +
+            places +
+            ". Les porteurs iront plus vite pendant 23 s. La pluie éteint sans déplacer le feu.",
+          [
+            [
+              "Souffler quand même · " + costs[6] + " énergie",
+              () => {
+                dialog.close();
+                castAt(6, point);
+              },
+            ],
+            [
+              "Préparer la pluie · " + costs[0] + " énergie",
+              () => {
+                dialog.close();
+                power = -1;
+                buttons[0].click();
+              },
+            ],
+          ],
+          true,
+        );
+        return;
+      }
     }
-    burst(power, pick ?? q);
-    say(s.log[0]);
-    power = -1;
-    if (s.tutorial === 0) s.tutorial = 1;
+    castAt(power, point);
+    return;
   } else {
     focus =
       pick ??
@@ -71,6 +99,24 @@ function tap(q: Point, pick?: Person | Site) {
         .sort((a, b) => dist(a, q) - dist(b, q))[0];
     if (focus && s.tutorial === 1) s.tutorial = 2;
   }
+  hud();
+}
+function castAt(spell: number, point: Point) {
+  if (!cast(s, spell, point)) {
+    say(
+      spell === 3
+        ? "Visez un groupe d’habitants"
+        : spell === 2 && s.food >= 70 + 70 * s.level
+          ? "Grenier plein"
+          : "Visez la terre ferme",
+    );
+    hud();
+    return;
+  }
+  burst(spell, point);
+  say(s.log[0]);
+  power = -1;
+  if (s.tutorial === 0) s.tutorial = 1;
   hud();
 }
 const game = view(s, document.querySelector("canvas")!, tap);
@@ -105,20 +151,63 @@ el("#new").onclick = () => {
     ],
   ]);
 };
+type ModalAction = [label: string, run: () => void, disabled?: boolean];
+let ignoreOpeningTap = false;
+dialog.addEventListener(
+  "pointerdown",
+  () => {
+    ignoreOpeningTap = false;
+  },
+  true,
+);
+dialog.addEventListener(
+  "mousedown",
+  (event) => {
+    // The compatibility mouse sequence must not steal focus from Retour.
+    if (ignoreOpeningTap) event.preventDefault();
+  },
+  true,
+);
+dialog.addEventListener(
+  "click",
+  (event) => {
+    if (ignoreOpeningTap && event.detail > 0) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      ignoreOpeningTap = false;
+    }
+  },
+  true,
+);
 function modal(
   name: string,
   body: string,
-  actions: [string, () => void][] = [],
+  actions: ModalAction[] = [],
+  openedOnPointerUp = false,
 ) {
+  // A mobile tap on the canvas can synthesize its click after opening a modal.
+  ignoreOpeningTap = openedOnPointerUp;
   el("dialog h2").textContent = name;
-  el("article").innerText = body;
-  for (const [text, fn] of actions) {
+  const article = el("dialog article");
+  const description = document.createElement("div");
+  description.id = "modal-description";
+  description.innerText = body;
+  article.replaceChildren(description);
+  dialog.setAttribute("aria-label", name);
+  if (openedOnPointerUp)
+    dialog.setAttribute("aria-describedby", description.id);
+  else dialog.removeAttribute("aria-describedby");
+  for (const [text, fn, disabled] of actions) {
     const b = document.createElement("button");
     b.textContent = text;
+    b.disabled = disabled ?? false;
     b.onclick = fn;
-    el("article").append(b);
+    article.append(b);
   }
+  const close = el("#close") as HTMLButtonElement;
+  close.autofocus = openedOnPointerUp;
   dialog.showModal();
+  if (openedOnPointerUp) close.focus();
 }
 el("#close").onclick = () => dialog.close();
 const fps = el("#fps");
@@ -484,8 +573,252 @@ function resources(symbols: string[], labels: string[]) {
     )
     .join("");
 }
-const labels = ["Habitants", "Vivres", "Bois", "Pierres", "Ferveur"];
-el("#stats").innerHTML = resources(symbols, labels);
+const labels = ["Habitants", "Vivres", "Bois", "Pierre", "Ferveur"];
+const materialNames = { wood: "le bois", stone: "la pierre" };
+const finishedHomes = () =>
+  s.sites.filter((site) => site.kind === "Maison" && site.built === 1);
+const worksInProgress = () =>
+  s.sites.find(
+    (site) =>
+      ["Maison", "Champ", "Sanctuaire"].includes(site.kind) &&
+      site.built < 1 &&
+      site.stock >= 0,
+  );
+const reserves = () =>
+  "Bois " +
+  s.wood +
+  " / " +
+  BUILD_MATERIALS.wood +
+  " · Pierre " +
+  s.stone +
+  " / " +
+  BUILD_MATERIALS.stone;
+
+function openResource(index: number) {
+  const people = s.people.length;
+  const lessFood = s.food < people * 2;
+  const foodFirst = s.food < people * 4;
+  const actions: ModalAction[] = [];
+  const castShortcut = (name: string, slot: number) => {
+    const cost = costs[slot];
+    if (s.energy < cost) {
+      actions.push([
+        powers[slot] +
+          " · " +
+          cost +
+          " énergie requise (" +
+          Math.floor(s.energy) +
+          " disponible)",
+        () => {},
+        true,
+      ]);
+      return;
+    }
+    actions.push([
+      pause ? name + " · reprendre pour lancer" : name,
+      () => {
+        dialog.close();
+        power = -1;
+        buttons[slot].click();
+      },
+    ]);
+  };
+  let detail = "";
+  if (index === 0) {
+    const capacity = Math.min(
+      60,
+      finishedHomes().reduce(
+        (count, site) => count + 4 + Math.floor((site.tier - 1) * 1.5),
+        0,
+      ),
+    );
+    const blocked = s.dry
+      ? "La sécheresse suspend les naissances. La pluie peut y mettre fin."
+      : (s.recovery ?? 0) > s.t
+        ? "Le village se remet d’un sinistre. Les naissances sont temporairement suspendues."
+        : people >= capacity
+          ? "Plus de place : il faut une maison achevée ou agrandie."
+          : s.food <= people * 2
+            ? "Il faut dépasser " + people * 2 + " vivres pour une naissance."
+            : "Il reste de la place et assez de vivres pour une naissance.";
+    detail =
+      people +
+      " habitants · " +
+      capacity +
+      " places dans les maisons achevées.\n\n" +
+      (people
+        ? blocked
+        : "L’île est vide : utilise Repeupler l’île pour retrouver des habitants.");
+    if (s.dry && people) castShortcut("Préparer la pluie", 0);
+  } else if (index === 1) {
+    detail =
+      s.food +
+      " vivres pour " +
+      people +
+      " habitants. Les vergers et les champs alimentent le village.\n\n" +
+      (lessFood
+        ? "Réserve basse. Le village a besoin de vivres en priorité."
+        : people
+          ? "Le village a besoin de plus de " +
+            people * 2 +
+            " vivres, et d’une place libre, pour une naissance."
+          : "Sans habitants, personne ne récolte.") +
+      "\n\nLe pouvoir Nourriture ajoute jusqu’à 18 vivres pour " +
+      costs[2] +
+      " énergie.";
+    if (foodFirst && !lessFood)
+      detail +=
+        "\n\nAvec " +
+        s.food +
+        " / " +
+        people * 4 +
+        " vivres, les nouvelles récoltes donnent la priorité à la nourriture.";
+    if (s.dry && people) castShortcut("Préparer la pluie", 0);
+    if (people && s.food < 70 + 70 * s.level)
+      castShortcut("Préparer le pouvoir Nourriture", 2);
+  } else if (index < 4) {
+    const material: HarvestMaterial = index === 2 ? "wood" : "stone";
+    const name = materialNames[material];
+    const site = worksInProgress();
+    const priority = activeHarvestPriority(s);
+    const enough = s[material] >= BUILD_MATERIALS[material];
+    const carriers = s.people.filter(
+      (p) => p.carry === (material === "wood" ? "Arbre" : "Roche"),
+    ).length;
+    detail =
+      (site
+        ? site.kind +
+          " en chantier · " +
+          Math.floor(site.built * 100) +
+          " %. Réserves pour le chantier suivant :"
+        : "Un chantier demande les deux matériaux :") +
+      "\n" +
+      reserves() +
+      "\n\n" +
+      (material === "wood"
+        ? "Les habitants coupent les arbres et rapportent le bois. Végétation fait pousser des arbres ; le bois n’arrive qu’une fois livré."
+        : "Les habitants extraient la pierre et la rapportent au village.") +
+      (carriers
+        ? "\n" +
+          carriers +
+          (carriers === 1
+            ? " personne en route avec "
+            : " personnes en route avec ") +
+          name +
+          "."
+        : "") +
+      (priority
+        ? "\n\nPriorité : " +
+          materialNames[priority.material] +
+          " · " +
+          Math.ceil((priority.until - s.t) / 10) +
+          " s max." +
+          (s.food < people * 4
+            ? " Elle attend tant que les vivres passent en premier."
+            : "")
+        : "");
+    if (foodFirst)
+      detail +=
+        "\n\nVivres d’abord : " +
+        s.food +
+        " / " +
+        people * 4 +
+        " vivres avant d’orienter les prochaines récoltes.";
+    const depositsRemain = s.sites.some(
+      (b) =>
+        b.kind === (material === "wood" ? "Arbre" : "Roche") &&
+        b.stock >= 1 &&
+        !b.fire &&
+        (b.ruinsUntil ?? 0) <= s.t,
+    );
+    if (!enough && !depositsRemain)
+      detail +=
+        "\n\n" +
+        (material === "wood"
+          ? "Aucun arbre exploitable."
+          : "Aucun rocher exploitable.");
+    if (
+      people &&
+      !enough &&
+      depositsRemain &&
+      priority?.material !== material
+    ) {
+      if (s.wood < BUILD_MATERIALS.wood && s.stone < BUILD_MATERIALS.stone)
+        detail +=
+          "\n\nLes deux matériaux manquent : favoriser l’un peut faire attendre l’autre.";
+      detail +=
+        "\n\nTu peux orienter les prochaines récoltes, jusqu’au minimum du chantier ou pendant 45 s au plus. Les vivres passent toujours en premier.";
+      actions.push([
+        "Prioriser " + name,
+        () => {
+          if (prioritizeHarvest(s, material))
+            say(
+              foodFirst
+                ? "Priorité en attente : vivres d’abord"
+                : "Récolte prioritaire : " + name,
+            );
+          dialog.close();
+          hud();
+        },
+      ]);
+    }
+    if (priority)
+      actions.push([
+        "Annuler la priorité",
+        () => {
+          prioritizeHarvest(s, null);
+          dialog.close();
+          say("Répartition habituelle des récoltes");
+          hud();
+        },
+      ]);
+    if (material === "wood") castShortcut("Préparer la végétation", 1);
+    else if (carriers && s.glory >= unlock[6])
+      castShortcut("Préparer le vent", 6);
+  } else {
+    const value = Math.floor(s.glory);
+    const next = unlock
+      .map((threshold, i) => ({ threshold, i }))
+      .filter(({ threshold }) => threshold > s.glory)
+      .sort((a, b) => a.threshold - b.threshold)[0];
+    detail =
+      (next
+        ? value +
+          " / " +
+          next.threshold +
+          " de ferveur pour débloquer " +
+          powers[next.i] +
+          " (" +
+          costs[next.i] +
+          " énergie par lancer)."
+        : value +
+          " de ferveur · Tous les pouvoirs du village sont débloqués.") +
+      "\n\nLa croyance des habitants fait monter la ferveur. Exaucer une prière au bon moment peut en donner 8." +
+      "\n\nSur l’île, la ferveur débloque et l’énergie paie les sorts." +
+      (s.level >= 3
+        ? " Les grands miracles de l’archipel dépensent aussi de la ferveur."
+        : "");
+    const wish = request(s);
+    if (wish) castShortcut("Préparer le pouvoir de la prière", wish.i);
+  }
+  modal(labels[index], detail, actions);
+}
+
+const resourceButtons = symbols.map((d, index) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "stat";
+  button.setAttribute("aria-haspopup", "dialog");
+  button.innerHTML =
+    '<span class="stat-count"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+    d +
+    '"/></svg><b>0</b></span><span class="stat-name">' +
+    labels[index] +
+    "</span>";
+  button.onclick = () => openResource(index);
+  el("#stats").append(button);
+  return button;
+});
 el("#balance").innerHTML = resources(
   [
     ...symbols.slice(0, 4),
@@ -520,9 +853,30 @@ function hud() {
     s.stone,
     Math.floor(s.glory),
   ];
+  const priority = activeHarvestPriority(s);
   values.forEach((v, i) => {
-    const label = el("#stats").children[i].lastElementChild!;
-    if (label.textContent !== String(v)) label.textContent = String(v);
+    const tile = resourceButtons[i];
+    const count = tile.querySelector("b")!;
+    if (count.textContent !== String(v)) count.textContent = String(v);
+    const active =
+      (i === 2 && priority?.material === "wood") ||
+      (i === 3 && priority?.material === "stone");
+    const waiting = active && s.food < s.people.length * 4;
+    if (active) tile.dataset.priority = waiting ? "waiting" : "active";
+    else delete tile.dataset.priority;
+    if (i === 1)
+      tile.classList.toggle("stat-low", s.food < s.people.length * 2);
+    const name =
+      labels[i] +
+      " : " +
+      v +
+      (waiting
+        ? " · priorité en attente : vivres d’abord"
+        : active
+          ? " · récolte prioritaire"
+          : "");
+    if (tile.getAttribute("aria-label") !== name)
+      tile.setAttribute("aria-label", name);
   });
   const wish = request(s);
   const journal = el("#journal");
@@ -617,6 +971,8 @@ window.addEventListener("keydown", (e) => {
     focus = undefined;
     hud();
   } else if (e.code === "Space") {
+    if (e.target instanceof HTMLButtonElement && e.target.closest("#stats"))
+      return;
     e.preventDefault();
     el("#pause").click();
   } else if (+e.key >= 1 && +e.key <= 7) buttons[+e.key - 1].click();
@@ -646,6 +1002,11 @@ function frame(now: number) {
     }
     if (population < s.people.length) tone(990);
     else if (entries !== s.log[0]) tone(230, 0.45);
+    if (
+      entries !== s.log[0] &&
+      s.log[0]?.startsWith("Récolte prioritaire terminée")
+    )
+      say(s.log[0]);
     if (s.level > 1 && s.tutorial === 2) s.tutorial = 3;
     if (now - ui > 200) {
       hud();

@@ -217,7 +217,9 @@ main #archipel.danger {
     padding: 4px 6px;
   }
   #main > aside {
-    top: calc(106px + var(--journal-slot-height));
+    top: calc(
+      var(--resource-controls-top, 98px) + var(--journal-slot-height) + 8px
+    );
   }
 }
 @media (max-width: 360px) {

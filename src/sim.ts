@@ -73,6 +73,41 @@ export type State = {
   recovery?: number;
   surge?: number;
 };
+export type HarvestMaterial = "wood" | "stone";
+export const BUILD_MATERIALS = { wood: 9, stone: 4 } as const;
+type HarvestPriority = Readonly<{ material: HarvestMaterial; until: number }>;
+const harvestOrderDuration = 450;
+// A short-lived order is local to this village, not copied into saves or trials.
+const harvestOrders = new WeakMap<State, HarvestPriority>();
+
+export function activeHarvestPriority(s: State): HarvestPriority | undefined {
+  const order = harvestOrders.get(s);
+  if (!order) return;
+  if (
+    s.t >= order.until ||
+    s[order.material] >= BUILD_MATERIALS[order.material]
+  ) {
+    harvestOrders.delete(s);
+    return;
+  }
+  return order;
+}
+
+export function prioritizeHarvest(
+  s: State,
+  material: HarvestMaterial | null,
+): boolean {
+  const current = activeHarvestPriority(s);
+  if (material === null) return !!current && harvestOrders.delete(s);
+  if (
+    current?.material === material ||
+    s[material] >= BUILD_MATERIALS[material]
+  )
+    return false;
+  harvestOrders.set(s, { material, until: s.t + harvestOrderDuration });
+  return true;
+}
+
 export function note(s: State, msg: string) {
   s.log.unshift(msg);
   s.log.length = Math.min(8, s.log.length);
@@ -150,10 +185,37 @@ export function create(seed: number): State {
 }
 export const belief = (s: State) =>
   s.people.reduce((v, p) => v + p.faith, 0) / Math.max(1, s.people.length);
-export function effect(s: State, i: number, q: Point) {
-  const near = s.sites.filter(
-    (b) => b.stock >= 0 && dist(b, q) < (i === 5 ? METEOR_AREA : SITE_AREA),
+/** Prévoit le déplacement des foyers sans modifier l’île. */
+export function windPlan(
+  s: State,
+  q: Point,
+): { cleared: Site[]; spread: Site[] } {
+  const cleared = s.sites.filter(
+    (b) => b.stock >= 0 && b.fire && dist(b, q) < SITE_AREA,
   );
+  const clearedSites = new Set(cleared);
+  const spread = new Set<Site>();
+  for (const b of cleared) {
+    const next = s.sites.find(
+      (c) =>
+        c.stock >= 0 &&
+        c.x > b.x &&
+        !clearedSites.has(c) &&
+        dist(c, b) < 2.6 &&
+        c.kind !== "Roche",
+    );
+    // Deux foyers peuvent viser le même site, sans chercher de deuxième cible.
+    if (next) spread.add(next);
+  }
+  return { cleared, spread: [...spread] };
+}
+export function effect(s: State, i: number, q: Point) {
+  const wind = i === 6 ? windPlan(s, q) : undefined;
+  const near = wind
+    ? []
+    : s.sites.filter(
+        (b) => b.stock >= 0 && dist(b, q) < (i === 5 ? METEOR_AREA : SITE_AREA),
+      );
   const fires = near.filter((b) => b.fire);
   const before = s.sites.length;
   const drought = s.dry > 0;
@@ -200,19 +262,9 @@ export function effect(s: State, i: number, q: Point) {
       b.stock = 0;
     }
   }
-  if (i === 6) {
-    for (const b of fires) b.fire = 0;
-    for (const b of fires) {
-      const next = s.sites.find(
-        (c) =>
-          c.stock >= 0 &&
-          c.x > b.x &&
-          !fires.includes(c) &&
-          dist(c, b) < 2.6 &&
-          c.kind !== "Roche",
-      );
-      if (next) next.fire = 95;
-    }
+  if (wind) {
+    for (const b of wind.cleared) b.fire = 0;
+    for (const b of wind.spread) b.fire = 95;
     s.surge = s.t + 230;
   }
   if (
@@ -311,6 +363,16 @@ export function cast(s: State, i: number, q: Point) {
   return true;
 }
 const house = (b: Site) => ["Maison", "Champ", "Sanctuaire"].includes(b.kind);
+const unavailable = (b: Site, time: number) =>
+  b.fire || (b.ruinsUntil ?? 0) > time || (!house(b) && b.stock < 1);
+
+function preferredDeposit(s: State): Kind | undefined {
+  const order = activeHarvestPriority(s);
+  if (!order) return;
+  const kind = order.material === "wood" ? "Arbre" : "Roche";
+  if (s.sites.some((site) => site.kind === kind && !unavailable(site, s.t)))
+    return kind;
+}
 // Slide around hut footprints. Only completed structures obstruct workers.
 function walk(
   p: Person,
@@ -385,15 +447,23 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
       walk(p, x, z, speed, buildings);
       return;
     }
+    const order = activeHarvestPriority(s);
     if (p.carry === "Arbre") s.wood += 2;
     else if (p.carry === "Roche") s.stone += 2;
     else s.food += s.dry ? 1 : p.bless ? 6 : 3;
+    // A chantier may spend this very delivery later in the same tick.
+    if (order && !activeHarvestPriority(s))
+      note(
+        s,
+        "Récolte prioritaire terminée · " +
+          (order.material === "wood" ? "Bois livré" : "Pierre livrée"),
+      );
     delete p.carry;
     p.wait = 10;
     return;
   }
   let b = s.sites[p.target];
-  if (!b || b.fire || (b.ruinsUntil ?? 0) > s.t || (!house(b) && b.stock < 1)) {
+  if (!b || unavailable(b, s.t)) {
     let best = Infinity;
     p.target = -1;
     const want =
@@ -401,12 +471,10 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
         ? "Maison"
         : s.food < s.people.length * 4
           ? "Verger"
-          : s.wood < 2 * s.stone + 5
-            ? "Arbre"
-            : "Roche";
+          : (preferredDeposit(s) ??
+            (s.wood < 2 * s.stone + 5 ? "Arbre" : "Roche"));
     for (const [id, c] of s.sites.entries()) {
-      if ((c.ruinsUntil ?? 0) > s.t || c.fire || (!house(c) && c.stock < 1))
-        continue;
+      if (unavailable(c, s.t)) continue;
       const priority =
         house(c) && c.built < 1 && p.fatigue < 85 && s.food > 3
           ? 0
@@ -482,8 +550,8 @@ function develop(s: State) {
   }
   if (
     !s.people.length ||
-    s.wood < 9 ||
-    s.stone < 4 ||
+    s.wood < BUILD_MATERIALS.wood ||
+    s.stone < BUILD_MATERIALS.stone ||
     s.sites.some((b) => house(b) && b.built < 1)
   )
     return;
@@ -529,17 +597,18 @@ function develop(s: State) {
           b.fire = 0;
         }
       add(s, kind, x, z, 0.05);
-      s.wood -= 9;
-      s.stone -= 4;
+      s.wood -= BUILD_MATERIALS.wood;
+      s.stone -= BUILD_MATERIALS.stone;
       return;
     }
     return;
   }
-  s.wood -= 9;
-  s.stone -= 4;
+  s.wood -= BUILD_MATERIALS.wood;
+  s.stone -= BUILD_MATERIALS.stone;
 }
 export function tick(s: State, fx: (i: number, q: Point) => void = () => {}) {
   s.t++;
+  activeHarvestPriority(s);
   if (s.dry) {
     s.dry--;
     if (s.t % 50 === 0)
