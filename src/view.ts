@@ -42,7 +42,7 @@ export function view(
   hearth.position.set(0.1, 2.4, 1.3);
   scene.add(hemi, sun, hearth);
   const { ground, water, snowCover } = island(scene, s.seed);
-  decorate(scene, s);
+  decorate(scene, s, "village");
   const update = models(scene),
     fx = effects(scene, s.seed);
   let angle = 0.1,

@@ -194,7 +194,8 @@ function modal(
 ) {
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;
-  el("dialog h2").textContent = name;
+  const heading = el("dialog h2");
+  heading.textContent = name;
   const article = el("dialog article");
   const description = document.createElement("div");
   description.id = "modal-description";
@@ -221,6 +222,12 @@ function modal(
   close.autofocus = openedOnPointerUp;
   dialog.showModal();
   if (openedOnPointerUp) close.focus();
+  else {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    article.scrollTop = 0;
+    dialog.scrollTop = 0;
+  }
 }
 el("#close").onclick = () => dialog.close();
 const fps = el("#fps");

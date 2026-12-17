@@ -81,9 +81,20 @@ export type Land = Point & {
   crisis: number;
 };
 type Mission =
-  "explore" | "colonize" | "attack" | "trade" | "raid" | "resupply";
+  "explore" | "colonize" | "attack" | "trade" | "raid" | "resupply" | "support";
+type Detachment = {
+  home: number;
+  assaultStart: number;
+  crew: Person[];
+  returning?: true;
+};
+export const SUPPORT_CREW = 3;
+const supportFood = 6;
+const supportPerPerson = 2;
+const maxDetachments = 2;
 export type Fleet = {
   founders?: Person[];
+  detachment?: Detachment;
   intervention?: "grace" | "surge";
   invoked?: number;
   from: number;
@@ -295,10 +306,45 @@ export function defense(l: Land, r: Realm) {
       : 0)
   );
 }
+function reinforces(
+  support: Fleet,
+  assault: Fleet,
+): support is Fleet & { detachment: Detachment } {
+  return (
+    support.mission === "support" &&
+    !!support.detachment &&
+    !support.detachment.returning &&
+    support.to === assault.to &&
+    support.detachment.assaultStart === assault.start
+  );
+}
+function stillOffersSupport(
+  r: Realm,
+  support: Fleet & { detachment: Detachment },
+) {
+  const home = r.lands[support.detachment.home];
+  return home?.owner === support.god && (support.god === 0 || allied(r, home));
+}
+
 export function resistance(l: Land, r: Realm, f: Fleet) {
   const bonus =
     f.intervention === "grace" ? 7 : f.intervention === "surge" ? 18 : 0;
-  const force = Math.max(0, f.strength + f.boost + (f.god === 0 ? bonus : 0));
+  const reinforcement =
+    f.god === 0 && f.mission === "attack"
+      ? r.ships.reduce(
+          (sum, ship) =>
+            reinforces(ship, f) &&
+            ship.arrival <= Math.min(r.time, f.end) &&
+            stillOffersSupport(r, ship)
+              ? sum + ship.detachment.crew.length * supportPerPerson
+              : sum,
+          0,
+        )
+      : 0;
+  const force = Math.max(
+    0,
+    f.strength + f.boost + reinforcement + (f.god === 0 ? bonus : 0),
+  );
   const guard = defense(l, r) + (l.owner === 0 ? bonus : 0);
   const protectedUntilEnd = l.shield > Math.ceil(f.end / 10) * 10;
   return {
@@ -327,6 +373,12 @@ export function might(s: State) {
     )
   );
 }
+function crossingTicks(r: Realm, from: number, to: number) {
+  const duration = Math.round(45 + dist(r.lands[from], r.lands[to]) * 5);
+  return r.lands[from].owner === 0 && r.tide > r.time
+    ? Math.floor(duration / 2)
+    : duration;
+}
 function sail(
   r: Realm,
   from: number,
@@ -335,10 +387,7 @@ function sail(
   strength = 0,
 ) {
   const god = r.lands[from].owner;
-  const duration = Math.round(45 + dist(r.lands[from], r.lands[to]) * 5);
-  const arrival =
-    r.time +
-    (god === 0 && r.tide > r.time ? Math.floor(duration / 2) : duration);
+  const arrival = r.time + crossingTicks(r, from, to);
   r.ships.push({
     from,
     to,
@@ -351,6 +400,61 @@ function sail(
     boost: 0,
   });
 }
+function supportOptions(r: Realm, assault: Fleet) {
+  if (
+    assault.end <= r.time ||
+    r.ships.filter((ship) => reinforces(ship, assault)).length >= maxDetachments
+  )
+    return [];
+  const options = r.lands
+    .filter(
+      (l) =>
+        l.id &&
+        l.id !== assault.to &&
+        l.known &&
+        (l.owner === 0 || allied(r, l)),
+    )
+    .map((home) => {
+      const travel = crossingTicks(r, home.id, assault.to);
+      const crew = (home.town?.people ?? [])
+        .filter((p) => p.hunger < 75 && !p.fear)
+        .slice(0, SUPPORT_CREW);
+      const reason =
+        r.time + travel > assault.end
+          ? "Trop tard"
+          : r.ships.some((f) => f.detachment?.home === home.id)
+            ? "En mission"
+            : r.ships.some((f) => f.to === home.id && hostile(f))
+              ? "Port sous attaque"
+              : crew.length < SUPPORT_CREW || home.pop < 2 * SUPPORT_CREW
+                ? "Habitants indisponibles"
+                : (home.town?.food ?? 0) < home.pop + supportFood
+                  ? "Vivres locaux insuffisants"
+                  : "";
+      return { home, travel, crew, reason };
+    })
+    .sort((a, b) => a.travel - b.travel || a.home.id - b.home.id);
+  // One legible offer from your own ports and one from an ally, if available.
+  return [true, false].flatMap((controlled) => {
+    const group = options.filter((o) => (o.home.owner === 0) === controlled);
+    const option = group.find((o) => !o.reason) ?? group[0];
+    return option ? [option] : [];
+  });
+}
+function turnSupport(r: Realm, ship: Fleet) {
+  const team = ship.detachment;
+  if (!team || team.returning) return;
+  const total = ship.arrival - ship.start;
+  const elapsed = Math.max(0, Math.min(total, r.time - ship.start));
+  // Reverse a ship still at sea at its current position, not at the destination.
+  ship.from = ship.to;
+  ship.to = team.home;
+  ship.start = r.time - (total - elapsed);
+  ship.arrival = r.time + Math.max(1, elapsed);
+  ship.end = ship.arrival;
+  team.returning = true;
+}
+
 function progress(s: State, r: Realm) {
   r.lands[0].pop = s.people.length;
   const { belief, colonies, reach, routes } = totals(r);
@@ -404,6 +508,27 @@ function route(r: Realm, s: State, l: Land) {
 function settle(s: State, r: Realm, f: Fleet) {
   const l = r.lands[f.to],
     name = l.name;
+  if (f.mission === "support") {
+    const team = f.detachment;
+    if (!team) return;
+    if (!team.returning) turnSupport(r, f);
+    else {
+      const home = townFor(s.seed, l);
+      for (const [i, p] of team.crew.entries())
+        home.people.push({
+          ...p,
+          x: (i - 1) * 0.34,
+          z: 6.5,
+          job: "Explore",
+          target: -1,
+          wait: 0,
+          fear: 0,
+        });
+      l.pop = home.people.length;
+      news(r, "Renforts rentrés · " + l.name);
+    }
+    return;
+  }
   if (f.mission === "explore") {
     l.known = true;
     news(r, name + " découverte · " + biomes[l.kind]);
@@ -550,6 +675,12 @@ export function advance(s: State) {
   r.time++;
   localLife(s.seed, r);
   if (r.time % 10 === 0) {
+    const assault = r.ships.find((f) => f.god === 0 && f.mission === "attack");
+    for (const f of r.ships)
+      if (f.detachment && !f.detachment.returning) {
+        if (!assault || !reinforces(f, assault) || !stillOffersSupport(r, f))
+          turnSupport(r, f);
+      }
     for (const f of r.ships) if (r.time >= f.end) settle(s, r, f);
     r.ships = r.ships.filter((f) => r.time < f.end);
     progress(s, r);
@@ -645,9 +776,11 @@ export function orders(s: State, id: number) {
     price: Price,
     action: () => void,
     reason = "",
+    localCost?: string,
   ) {
     const coins = Object.keys(price) as (keyof Price)[];
-    const cost = coins.map((k) => price[k] + " " + costNames[k]).join(" · ");
+    const cost =
+      localCost ?? coins.map((k) => price[k] + " " + costNames[k]).join(" · ");
     for (const k of coins)
       if (
         (k === "gold" ? r.gold : k === "glory" ? s.glory - 85 : s[k]) <
@@ -761,6 +894,33 @@ export function orders(s: State, id: number) {
       },
       late ? "" : "Dans " + Math.ceil((target.end - r.time - 50) / 10) + " s",
     );
+  }
+  if (target?.god === 0 && target.mission === "attack") {
+    for (const { home, travel, crew, reason } of supportOptions(r, target))
+      add(
+        "reinforce-" + home.id,
+        "Renfort · " + home.name + " · +" + SUPPORT_CREW * supportPerPerson,
+        {},
+        () => {
+          const town = home.town!;
+          town.food -= supportFood;
+          town.people = town.people.filter((p) => !crew.includes(p));
+          home.pop = town.people.length;
+          sail(r, home.id, id, "support");
+          const ship = r.ships.at(-1)!;
+          ship.detachment = { home: home.id, assaultStart: target.start, crew };
+          ship.end = target.end;
+        },
+        reason,
+        SUPPORT_CREW +
+          " habitants · " +
+          supportFood +
+          " vivres locaux · " +
+          Math.ceil(travel / 10) +
+          " s · défense −" +
+          (defense(home, r) -
+            defense({ ...home, pop: Math.max(0, home.pop - SUPPORT_CREW) }, r)),
+      );
   }
   if (own && target) {
     add(
