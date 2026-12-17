@@ -33,8 +33,38 @@ test("Le village vide paie une fois, reprend le même compte à rebours et accue
     page.evaluate(() => JSON.parse(localStorage.getItem("little-god-v1")));
   try {
     await page.addInitScript((save) => {
-      if (!localStorage.getItem("little-god-v1"))
-        localStorage.setItem("little-god-v1", JSON.stringify(save));
+      const key = "little-god-v1";
+      if (!localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify(save));
+      let booked = JSON.parse(localStorage.getItem(key)).resettlementAt;
+      let credited = false;
+      const store = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, value) {
+        store.call(this, k, value);
+        if (this !== localStorage || k !== key) return;
+        const city = JSON.parse(value);
+        if (city.resettlementAt !== undefined) booked = city.resettlementAt;
+        else if (
+          booked !== undefined &&
+          city.t >= booked &&
+          city.people.length === 4
+        ) {
+          booked = undefined;
+          credited = true;
+        }
+      };
+      const frame = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (draw) =>
+        frame((t) => {
+          draw(t);
+          if (!credited) return;
+          credited = false;
+          window.arrivalHud = {
+            count: document.querySelector("#stats button:first-child b")
+              .textContent,
+            hint: document.querySelector("#hint").textContent,
+          };
+        });
     }, s);
     await page.goto(baseURL);
     await page.getByRole("button", { name: "Continuer", exact: true }).tap();
@@ -76,6 +106,10 @@ test("Le village vide paie une fois, reprend le même compte à rebours et accue
       s.realm.lands.map(({ owner }) => owner),
     );
     expect(arrived.log).toContain("Quatre arrivants au village");
+    expect(await page.evaluate(() => window.arrivalHud)).toEqual({
+      count: "4",
+      hint: "Quatre arrivants au village",
+    });
     expect(errors).toEqual([]);
   } finally {
     await page.close();

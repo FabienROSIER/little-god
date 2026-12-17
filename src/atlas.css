@@ -89,6 +89,32 @@
   margin: 6px 0;
   font-weight: 500;
 }
+#info .victory-paths {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  gap: 5px;
+}
+#info .victory-paths li {
+  border-inline-start: 2px solid #dcb378;
+  border-radius: 0 7px 7px 0;
+  background: #d3eee40a;
+  padding: 5px 8px;
+  min-width: 0;
+}
+#info .victory-paths strong {
+  color: #ffe2a1;
+  display: block;
+}
+#info .victory-paths span {
+  display: block;
+}
+#info .victory-paths small {
+  color: #c1e0da;
+  font-size: 0.9em;
+  line-height: 1.25;
+}
 #info p.voyage {
   color: #ffd47d;
 }
@@ -252,6 +278,9 @@ main #archipel.danger {
 @media (max-aspect-ratio: 11/10) {
   #atlas {
     --panelH: clamp(170px, 32dvh, 310px);
+  }
+  #atlas.realm-report {
+    --panelH: clamp(178px, 44dvh, 350px);
   }
   #atlas #info {
     bottom: var(--low);

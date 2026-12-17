@@ -1160,12 +1160,14 @@ function frame(now: number) {
       population = s.people.length;
     const atSea = atlas.active(),
       onTrade = !atSea && !el("main").hidden ? game.fx.receiveTrade : undefined;
+    let villageReturned = false;
     acc += dt * speed;
     while (acc >= 0.1) {
       tick(s, atSea ? undefined : burst);
       const arrived = settleVillageReturn(s);
       advance(s, onTrade);
       if (arrived) {
+        villageReturned = true;
         say("Quatre arrivants au village");
         persist();
       }
@@ -1179,7 +1181,7 @@ function frame(now: number) {
     )
       say(s.log[0]);
     if (s.level > 1 && s.tutorial === 2) s.tutorial = 3;
-    if (now - ui > 200) {
+    if (villageReturned || now - ui > 200) {
       hud();
       ui = now;
     }

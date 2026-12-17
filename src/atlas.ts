@@ -472,6 +472,7 @@ export function navigation(
       "combat",
       tab === "land" && r.ships.some((f) => f.to === selected && hostile(f)),
     );
+    atlas.classList.toggle("realm-report", tab === "realm");
     if (tab === "realm") {
       const greatest = r.victories.length
         ? "Victoire · " + r.victories.join(", ")
@@ -500,26 +501,67 @@ export function navigation(
                 " îles contrôlées ou alliées."
               : "Panthéon atteint") +
         "</p>";
+      if (r.victories.length)
+        html += '<button data-action="ascend">Ascension</button>';
+      const known = r.lands.filter((land) => land.known).length;
+      const allies = new Set(
+        r.lands
+          .filter((land) => r.pacts.includes(land.owner))
+          .map((land) => land.owner),
+      ).size;
+      const paths = [
+        [
+          "Territoire",
+          stats.colonies +
+            " / " +
+            Math.ceil(r.lands.length * 0.8) +
+            " îles du royaume",
+          "Fonde des colonies ou prends des ports rivaux.",
+        ],
+        [
+          "Foi",
+          "Influence " +
+            stats.belief +
+            " / 80 % · " +
+            known +
+            " / 6 îles connues",
+          "Les îles peuplées pèsent plus. La ferveur ne compte pas.",
+        ],
+        [
+          "Diplomatie",
+          allies + (allies === 1 ? " divinité alliée" : " divinités alliées"),
+          "Fais alliance avec tous tes rivaux, au moins deux.",
+        ],
+        [
+          "Commerce",
+          stats.routes + " / 5 routes · " + r.earned + " / 360 or livré",
+          "L’or compte à l’arrivée des caisses.",
+        ],
+        [
+          "Divinité",
+          "Rang " + r.rank + " / 10 · " + r.rituals + " / 10 miracles",
+          "",
+        ],
+      ] as const;
       html +=
-        "<p>Territoire · " +
-        stats.colonies +
-        "/" +
-        Math.ceil(r.lands.length * 0.8) +
-        " îles<br>Foi · " +
-        stats.belief +
-        " / 80 % et 6 îles connues<br>Diplomatie · allier tous les rivaux (au moins 2)<br>Commerce · " +
-        stats.routes +
-        "/5 routes et " +
-        r.earned +
-        "/360 or livré<br>Divinité · rang 10 et " +
-        r.rituals +
-        "/10 miracles</p>";
+        '<ul class="victory-paths" aria-label="Progression des victoires">' +
+        paths
+          .map(
+            ([name, count, help]) =>
+              "<li><strong>" +
+              name +
+              "</strong><span>" +
+              count +
+              "</span>" +
+              (help ? "<small>" + help + "</small>" : "") +
+              "</li>",
+          )
+          .join("") +
+        "</ul>";
       html +=
         "<p>Pression des rivaux · " +
         (r.pressure ?? 0) +
         "/3<br>Une alliance ou deux minutes de jeu réduisent la pression.</p>";
-      if (r.victories.length)
-        html += '<button data-action="ascend">Ascension</button>';
       html +=
         "<h3>Les divinités</h3>" +
         gods
