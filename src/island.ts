@@ -1,5 +1,6 @@
 import * as T from "three";
-import { height, random } from "./world";
+import { coastalHeight } from "./coastal-diorama";
+import { random } from "./world";
 export function island(
   scene: T.Object3D,
   seed: number,
@@ -7,7 +8,8 @@ export function island(
   biome = 0,
 ) {
   const rng = { rng: seed },
-    rnd = () => random(rng);
+    rnd = () => random(rng),
+    surfaceHeight = coastalHeight(seed, biome);
   const land = new T.PlaneGeometry(24, 24, resolution, resolution).rotateX(
     -Math.PI / 2,
   );
@@ -17,7 +19,7 @@ export function island(
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + 0.15 * rnd(),
       z = pos.getZ(i) + 0.15 * rnd(),
-      h = height(seed, x, z);
+      h = surfaceHeight(x, z);
     pos.setXYZ(i, x, h + Math.min(0.2, Math.max(0, h - 1) * 0.08) * rnd(), z);
     const c = new T.Color(
       h < 0.08
@@ -84,7 +86,7 @@ export function island(
     const x = stretch(uv.getX(i)),
       z = stretch(uv.getZ(i));
     uv.setXYZ(i, x, 0, z);
-    depth.push(height(seed, x, z));
+    depth.push(surfaceHeight(x, z));
   }
   sea.setAttribute("shore", new T.Float32BufferAttribute(depth, 1));
   const water = new T.ShaderMaterial({

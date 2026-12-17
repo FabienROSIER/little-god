@@ -21,6 +21,7 @@ import {
   temper,
   totals,
   warning,
+  type Order,
   type Realm,
 } from "./realm";
 import { chart } from "./seascape";
@@ -37,7 +38,22 @@ const fleetNames = {
   trade: "Commerce",
   attack: "Offensive",
   resupply: "Ravitaillement",
+  support: "Renfort",
 };
+
+function orderButton(a: Order) {
+  return (
+    '<button data-action="' +
+    a.id +
+    '" ' +
+    (a.reason ? "disabled" : "") +
+    ">" +
+    a.title +
+    "<small>" +
+    [a.cost, a.reason].filter(Boolean).join(" · ") +
+    "</small></button>"
+  );
+}
 const color = (n: number) =>
   "#" + (flags[n] ?? 0xdae7de).toString(16).padStart(6, "0");
 const seconds = (n: number) => Math.max(0, Math.ceil(n / 10)) + " s";
@@ -179,7 +195,9 @@ export function navigation(
   function click(key: string) {
     const r = s.realm!;
     const commit = () => {
+      const previousFleets = r.ships.length;
       const msg = order(s, selected, key);
+      const launched = r.ships.length > previousFleets;
       $("notice").textContent = msg;
       if (
         ["attack", "settle", "defend", "recall", "shield", "route"].includes(
@@ -188,7 +206,15 @@ export function navigation(
       )
         panel.scrollTop = 0;
       alertTime = performance.now() + 2400;
-      if (key === "attack") zoom = true;
+      if (key === "attack" && launched) {
+        // A far reinforcement can already be too late upon landing at ×4.
+        controls.slow();
+        zoom = true;
+      }
+      if (key.startsWith("reinforce-") && launched) {
+        zoom = false;
+        panel.scrollTop = 0;
+      }
       if (key === "grace" || key === "surge") {
         panel.scrollTop = 0;
         zoom = true;
@@ -366,15 +392,18 @@ export function navigation(
       const tag = tags[a.id];
       tag.hidden = zoom;
       tag.style.setProperty("--flag", color(a.known ? a.owner : -1));
-      tag.classList.toggle("chosen", a.id === selected && tab === "land");
-      const title =
-        (r.ships.some((f) => f.to === a.id && hostile(f))
-          ? "⚔ "
-          : a.crisis
-            ? "⚠ "
-            : a.route
-              ? "↝ "
-              : "") + (a.known ? a.name : "?");
+      const chosen = a.id === selected && tab === "land";
+      tag.classList.toggle("chosen", chosen);
+      if (tag.getAttribute("aria-pressed") !== String(chosen))
+        tag.setAttribute("aria-pressed", String(chosen));
+      const signal = r.ships.some((f) => f.to === a.id && hostile(f))
+        ? { icon: "⚔ ", label: "Assaut signalé" }
+        : a.crisis
+          ? { icon: "⚠ ", label: "Pénurie" }
+          : a.route
+            ? { icon: "↝ ", label: "Route commerciale" }
+            : null;
+      const title = (signal?.icon ?? "") + (a.known ? a.name : "?");
       if (tag.textContent !== title) tag.textContent = title;
       const voyage = voyages.find((f) => f.to === a.id);
       if (voyage) {
@@ -392,8 +421,9 @@ export function navigation(
         : a.known
           ? a.name
           : "Explorer la brume " + a.id;
-      if (tag.getAttribute("aria-label") !== name)
-        tag.setAttribute("aria-label", name);
+      const accessibleName = signal ? name + " · " + signal.label : name;
+      if (tag.getAttribute("aria-label") !== accessibleName)
+        tag.setAttribute("aria-label", accessibleName);
     }
     let html = "";
     panel.classList.toggle(
@@ -593,13 +623,17 @@ export function navigation(
       )) {
         html +=
           '<p class="voyage">' +
-          fleetNames[f.mission] +
-          " · " +
-          gods[f.god] +
+          (f.detachment
+            ? (f.detachment.returning
+                ? "Retour des renforts · "
+                : "Renfort de ") + r.lands[f.detachment.home].name
+            : fleetNames[f.mission] + " · " + gods[f.god]) +
           " · " +
           (playerCrossing(f, r.time)
             ? voyageSeconds(f, r.time) + " s"
-            : seconds(f.end - r.time)) +
+            : f.detachment && !f.detachment.returning
+              ? "En place"
+              : seconds(f.end - r.time)) +
           (hostile(f) && l.known
             ? f.arrival <= r.time
               ? " · Combat"
@@ -685,17 +719,15 @@ export function navigation(
           priority.includes(id) ? priority.indexOf(id) : 10;
         actions.sort((a, b) => score(a.id) - score(b.id));
       }
+      const support = actions.filter((a) => a.id.startsWith("reinforce-"));
+      if (support.length)
+        html =
+          "<h3>Appui naval</h3>" +
+          support.map(orderButton).join("") +
+          '<p class="income">Pacte rompu ou port perdu : le renfort se replie.</p>' +
+          html;
       for (const a of actions)
-        html +=
-          '<button data-action="' +
-          a.id +
-          '" ' +
-          (a.reason ? "disabled" : "") +
-          ">" +
-          a.title +
-          "<small>" +
-          [a.cost, a.reason].filter(Boolean).join(" · ") +
-          "</small></button>";
+        if (!a.id.startsWith("reinforce-")) html += orderButton(a);
     }
     if (html !== last) {
       const top =

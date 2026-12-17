@@ -5,20 +5,23 @@ export const UNKNOWN_VOYAGE = "Expédition en mer · Île voilée";
 // The realm settles civil voyages on its next whole second. Armies enter
 // combat on the exact landing tick instead.
 function arrivalTick(f: Fleet) {
-  return f.mission === "attack" ? f.arrival : Math.ceil(f.arrival / 10) * 10;
+  const landing =
+    f.mission === "attack" ||
+    (f.mission === "support" && f.detachment && !f.detachment.returning);
+  return landing ? f.arrival : Math.ceil(f.arrival / 10) * 10;
 }
 
 /** Orders the player launched, not the rival fleets or the automatic trade. */
 export function playerCrossing(f: Fleet, time: number) {
-  return (
-    f.god === 0 &&
-    f.start <= time &&
-    time < arrivalTick(f) &&
-    (f.mission === "explore" ||
-      f.mission === "colonize" ||
-      f.mission === "attack" ||
-      f.mission === "resupply")
-  );
+  const ours =
+    f.mission === "support"
+      ? !!f.detachment
+      : f.god === 0 &&
+        (f.mission === "explore" ||
+          f.mission === "colonize" ||
+          f.mission === "attack" ||
+          f.mission === "resupply");
+  return ours && f.start <= time && time < arrivalTick(f);
 }
 
 export function voyageSeconds(f: Fleet, time: number) {

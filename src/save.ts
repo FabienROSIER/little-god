@@ -1,10 +1,10 @@
-import { validRealm } from "./realm.ts";
+import { SUPPORT_CREW, validRealm } from "./realm.ts";
 import type { State } from "./sim";
 const key = "little-god-v1";
 export function load(): State | null {
   try {
-    const s = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (!validState(s)) return null;
+    const s = JSON.parse(localStorage.getItem(key) ?? "null") as State | null;
+    if (!s || !validState(s)) return null;
     if (s.realm && !validRealm(s.realm)) delete s.realm;
     if (s.realm) {
       for (const l of s.realm.lands) {
@@ -16,6 +16,22 @@ export function load(): State | null {
         )
           delete l.town;
       }
+      s.realm.ships = s.realm.ships.filter((f) => {
+        if (f.mission !== "support") return true;
+        const team = f.detachment;
+        return (
+          team &&
+          Number.isSafeInteger(team.home) &&
+          team.home > 0 &&
+          team.home < s.realm!.lands.length &&
+          Number.isSafeInteger(team.assaultStart) &&
+          (team.returning === undefined || team.returning === true) &&
+          team.home === (team.returning ? f.to : f.from) &&
+          Array.isArray(team.crew) &&
+          team.crew.length === SUPPORT_CREW &&
+          validState({ ...s, people: team.crew })
+        );
+      });
       for (const f of s.realm.ships)
         if (
           f.founders &&

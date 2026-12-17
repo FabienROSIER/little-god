@@ -6,7 +6,8 @@ import { flags, resistance, hostile, type Realm, type Land } from "./realm";
 import { province } from "./province";
 import type { State } from "./sim";
 import { sunlight, lightCycle } from "./lighting";
-import { playerCrossing, voyageDashes } from "./voyage-guide";
+import { playerCrossing } from "./voyage-guide";
+import { seaRoute, seaPosition, seaDashes } from "./sea-route";
 const TAU = Math.PI * 2;
 export function chart(
   renderer: T.WebGLRenderer,
@@ -59,6 +60,8 @@ export function chart(
     stretch = 1;
   const horizontal = (l: Land) =>
     l.x * stretch + Math.sin(l.z * 0.19) * (stretch - 1) * 3.1;
+  const paths = new Map<number, ReturnType<typeof seaRoute>>();
+  let pathLayout = "";
   const pos = new T.Vector3();
   function project(l: Land) {
     pos.set(horizontal(l), 0, l.z).project(camera);
@@ -244,40 +247,49 @@ export function chart(
           put("light", 0xffefa0, (x * i) / n, 0.08, (z * i) / n, 0.12);
       }
     }
+    const layout = stretch + ":" + r.lands.length;
+    if (pathLayout !== layout) {
+      paths.clear();
+      pathLayout = layout;
+    }
     for (const f of r.ships) {
       if (zoom && f.from !== selected && f.to !== selected) continue;
-      const a = r.lands[f.from],
-        b = r.lands[f.to],
+      const b = r.lands[f.to],
         p = Math.min(1, (r.time - f.start) / (f.arrival - f.start));
-      const dx = horizontal(b) - horizontal(a),
-        angle = Math.atan2(dx, b.z - a.z),
-        d = Math.hypot(dx, b.z - a.z);
-      const coastClearance = 4.12,
-        offset = coastClearance + (d - coastClearance * 2) * p;
-      const guides =
-        !zoom && playerCrossing(f, r.time)
-          ? voyageDashes(coastClearance, d - coastClearance, p)
-          : [];
-      for (const dash of guides) {
+      const key = f.from * r.lands.length + f.to;
+      let path = paths.get(key);
+      if (!path) {
+        path = seaRoute(
+          r.lands.map((l) => ({ x: horizontal(l), z: l.z })),
+          f.from,
+          f.to,
+        );
+        paths.set(key, path);
+      }
+      const guide =
+        !zoom && playerCrossing(f, r.time) ? seaDashes(path, p) : [];
+      for (const dash of guide) {
+        if (dash.length < 0.03) continue;
         put(
           "light",
           dash.passed ? 0xa9f3dc : 0x65bdae,
-          horizontal(a) + Math.sin(angle) * dash.offset,
+          dash.x,
           0.07,
-          a.z + Math.cos(angle) * dash.offset,
+          dash.z,
           Math.min(0.27, Math.max(0.12, 2 / scale)),
           0.052,
           dash.length,
-          angle,
+          dash.angle,
         );
       }
+      const boat = seaPosition(path, p * path.length);
       ship(
-        horizontal(a) + Math.sin(angle) * offset,
-        a.z + Math.cos(angle) * offset,
-        angle,
+        boat.x,
+        boat.z,
+        boat.angle,
         flags[f.god],
         zoom ? 0.52 : 1.18,
-        !guides.length,
+        !guide.length,
       );
       if (hostile(f) && (!zoom || b.id === selected)) {
         const cx = horizontal(b),

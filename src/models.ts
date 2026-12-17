@@ -93,7 +93,11 @@ export function batch(scene: T.Object3D, limit: number) {
     },
   };
 }
-export function decorate(scene: T.Object3D, s: State) {
+export function decorate(
+  scene: T.Object3D,
+  s: State,
+  look: "islet" | "village" = "islet",
+) {
   const { put, flush } = batch(scene, 2600),
     r = { rng: s.seed },
     rnd = () => random(r);
@@ -144,7 +148,11 @@ export function decorate(scene: T.Object3D, s: State) {
   }
   const courtStart = 33,
     courtColumns = 5,
-    courtRows = 6;
+    courtRows = 6,
+    clay = [0xcd936d, 0xbf805e, 0xdd9f77],
+    lime = [0xdccfb2, 0xcbbd9e, 0xe6d8bc],
+    slate = [0xaeb4a4, 0x929e94, 0xbfc2ac],
+    curve = [0.38, 0.51, 0.56, 0.56, 0.51, 0.38];
   for (let i = 0; i < 115; i++) {
     const jitter = rnd() - 0.5;
     const slot = i - courtStart;
@@ -154,11 +162,17 @@ export function decorate(scene: T.Object3D, s: State) {
       const row = Math.floor(slot / courtColumns),
         column = slot % courtColumns,
         end = row === 0 || row === courtRows - 1,
-        x = (column - 2) * (end ? 0.47 : 0.54) + jitter * 0.12,
+        span = look === "village" ? curve[row] : end ? 0.47 : 0.54,
+        x = (column - 2) * span + jitter * 0.12,
         z = 1.27 + row * 0.34 + jitter * 0.07;
+      // The terracotta rim belongs to the paving, not to an interactive
+      // building. It stays visible with couriers gathered in the centre.
+      const border =
+        column === 0 || column === courtColumns - 1 || (end && column !== 2);
+      const paving = look === "village" ? (border ? clay : lime) : slate;
       put(
         "stone",
-        end && column === 2 ? 0xcbbd9a : [0xaeb4a4, 0x929e94, 0xbfc2ac][i % 3],
+        end && column === 2 ? 0xcbbd9a : paving[i % 3],
         x,
         height(s.seed, x, z) + 0.016,
         z,
