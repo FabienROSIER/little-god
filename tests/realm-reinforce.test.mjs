@@ -273,3 +273,54 @@ test("partir seul sur une cible favorable ménage un allié qui doit défendre s
     assert.equal(port.owner, callAlly ? rival.owner : 1);
   }
 });
+
+test("la projection exclut les appuis trop tardifs, perdus, rompus ou rappelés", () => {
+  const town = structuredClone(oldWorld);
+  const assault = attack(town);
+  const waters = town.realm;
+  const target = waters.lands[5];
+  const status = () => {
+    const { force, projectedForce, support } = resistance(
+      target,
+      waters,
+      assault,
+    );
+    return [
+      force,
+      projectedForce,
+      support?.map((boat) => boat.detachment.home),
+    ];
+  };
+  assert.match(order(town, 5, "reinforce-3"), /Renfort/);
+  assert.match(order(town, 5, "reinforce-1"), /Renfort/);
+  assert.deepEqual(status(), [35, 47, [3, 1]]);
+
+  const opale = fleet(town, 1);
+  const arrival = opale.arrival;
+  opale.arrival = assault.end + 1;
+  assert.deepEqual(status(), [35, 41, [3]]);
+  opale.arrival = arrival;
+  waters.lands[1].owner = waters.lands[5].owner;
+  assert.deepEqual(status(), [35, 41, [3]]);
+  waters.lands[1].owner = 0;
+
+  until(town, fleet(town, 3).arrival);
+  assert.deepEqual(status(), [41, 47, [3, 1]]);
+  assert.match(order(town, 3, "break"), /Rompre/);
+  assert.deepEqual(status(), [35, 41, [1]]);
+  until(town, opale.arrival);
+  assert.deepEqual(status(), [41, 41, [1]]);
+
+  const recalled = structuredClone(oldWorld);
+  const recalledAttack = attack(recalled);
+  assert.match(order(recalled, 5, "reinforce-3"), /Renfort/);
+  assert.match(order(recalled, 5, "recall"), /Rappeler/);
+  run(recalled, 10);
+  const afterRecall = resistance(
+    recalled.realm.lands[5],
+    recalled.realm,
+    recalledAttack,
+  );
+  assert.equal(afterRecall.projectedForce, 35);
+  assert.deepEqual(afterRecall.support, []);
+});

@@ -14,19 +14,24 @@
     <canvas aria-label="Île en trois dimensions"></canvas>
     <section id="title">
       <div class="brand">
-        <svg viewBox="0 0 160 88" aria-hidden="true">
-          <g
-            fill="none"
+        <svg viewBox="0 0 160 88" aria-hidden="true" focusable="false">
+          <path
+            fill="#123d4c"
             stroke="currentColor"
-            stroke-width="3"
+            stroke-width="2.8"
+            d="M16 59C16 39 34 22 55 21C67 20 76 9 80 9S93 20 105 21C126 22 144 39 144 59V65C127 74 105 80 80 80S33 74 16 65Z"
+          />
+          <path fill="#4d968c" d="M20 59L46 46L64 54L81 48L110 51L141 58V64L124 70H40L20 64Z" />
+          <circle cx="101" cy="35" r="10" fill="#e49959" />
+          <path fill="#fff0c8" d="M77 29L77 57H55ZM80 40L93 57H80Z" />
+          <path fill="#b76548" d="M52 59H99L90 65H62Z" />
+          <path
+            fill="none"
+            stroke="#f1cd88"
+            stroke-width="2.2"
             stroke-linecap="round"
-          >
-            <path
-              d="M25 67Q80 13 135 67Q80 104 25 67Z M40 48L30 38 M58 36L50 17 M80 29V4 M102 36L110 17 M120 48L130 38 M19 60L6 55 M141 60L154 55"
-            />
-            <circle cx="80" cy="61" r="20" />
-          </g>
-          <path fill="currentColor" d="M80 46L90 61 80 75 70 61Z" />
+            d="M36 58L43 55L50 56M107 59L118 56L127 58M64 72Q79 70 94 72"
+          />
         </svg>
         <h1>LITTLE<br /><strong>GOD</strong></h1>
         <p>✦ &nbsp; LES ÎLES DU CIEL &nbsp; ✦</p>
@@ -49,6 +54,14 @@
       <button id="archipel">⚓ Archipel</button
       ><button id="trials">☾ Défis</button>
       <aside hidden></aside>
+      <div
+        id="trade-receipt"
+        role="status"
+        aria-label="Réception commerciale"
+        hidden
+      >
+        <strong></strong><span></span>
+      </div>
       <footer>
         <button id="hint"></button>
         <div id="energy"><span></span><b></b></div>

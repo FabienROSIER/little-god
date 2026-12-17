@@ -3,10 +3,11 @@ import {
   publicRealmEntry,
   voyageSeconds,
 } from "./voyage-guide";
+import { tradeReadout } from "./trade-readout";
 import "./atlas.css";
 import {
   biomes,
-  cargo,
+  colonyRecoveryStock,
   defense,
   risk,
   resistance,
@@ -16,6 +17,8 @@ import {
   hostile,
   order,
   orders,
+  offersWelcomeCargo,
+  WELCOME_LOAD_LABEL,
   ranks,
   realm,
   temper,
@@ -50,7 +53,7 @@ function orderButton(a: Order) {
     ">" +
     a.title +
     "<small>" +
-    [a.cost, a.reason].filter(Boolean).join(" · ") +
+    [a.cost, a.detail, a.reason].filter(Boolean).join(" · ") +
     "</small></button>"
   );
 }
@@ -373,7 +376,12 @@ export function navigation(
     if (!danger && performance.now() < alertTime)
       $("dispatch").textContent = $("notice").textContent;
 
-    const voyages = r.ships.filter((f) => playerCrossing(f, r.time));
+    const welcome = r.ships.find(
+      (f) => f.welcomeCargo === true && voyageSeconds(f, r.time) > 0,
+    );
+    const voyages = r.ships.filter(
+      (f) => playerCrossing(f, r.time) || f === welcome,
+    );
     for (const a of r.lands) {
       if (!tags[a.id]) {
         const tag = document.createElement("button");
@@ -412,7 +420,9 @@ export function navigation(
         if (tag.dataset.eta !== text) tag.dataset.eta = text;
       } else if (tag.dataset.eta !== undefined) delete tag.dataset.eta;
       const name = voyage
-        ? fleetNames[voyage.mission] +
+        ? (voyage === welcome
+            ? "Caisse de bienvenue"
+            : fleetNames[voyage.mission]) +
           " en mer vers " +
           (a.known ? a.name : "la brume " + a.id) +
           " · " +
@@ -507,6 +517,10 @@ export function navigation(
           : gods[l.owner] + (pact ? " · alliée" : " · " + temper[l.owner]);
       html = "<h2>" + (l.known ? l.name : "Terre inconnue") + "</h2>";
       const battle = r.ships.find((f) => f.to === selected && hostile(f));
+      const outlook = battle && l.known ? resistance(l, r, battle) : undefined;
+      const appui = outlook?.support ?? [];
+      let appuiVoyages = "";
+      let appuiForecast = "";
       if (
         !l.id &&
         !battle &&
@@ -533,13 +547,10 @@ export function navigation(
             " · " +
             biomes[l.kind] +
             "</p>";
-        if (l.id && !battle)
-          html +=
-            "<p>" +
-            (l.route ? "Livraison" : "Production") +
-            " · " +
-            cargo[l.kind] +
-            " / 20 s</p>";
+        if (l.id && !battle) {
+          const commerce = tradeReadout(r, l.id);
+          if (commerce) html += "<p>" + commerce + "</p>";
+        }
         if (l.owner >= 0)
           html +=
             "<p>" +
@@ -585,7 +596,7 @@ export function navigation(
             (2 + Math.floor(l.pop / 10)) +
             " vivres / 20 s" +
             (l.fort >= 2 && l.route
-              ? "<br>Secours auto · 12 or si pénurie et loyauté &lt; 75&nbsp;%"
+              ? "<br>Secours auto · +16 vivres pour 12 or si pénurie et loyauté &lt; 75&nbsp;%"
               : "<br>Secours · route et 2 fortifications requises") +
             "</p>";
         }
@@ -601,13 +612,23 @@ export function navigation(
             (r.pressure ?? 0) +
             "/3</p>";
         if (l.crisis)
-          html += '<p class="danger">Pénurie · ravitaillement urgent</p>';
-        if (!l.id)
+          html +=
+            '<p class="danger">Pénurie · rétablissement à ' +
+            colonyRecoveryStock(l.pop) +
+            " vivres</p>";
+        if (!l.id) {
+          const donor = r.lands.find((land) => offersWelcomeCargo(s, r, land));
           html +=
             "<p>" +
             (!stats.routes
-              ? "Choisis une île sur la carte. Explore les brumes, puis fonde une colonie ou gagne la confiance d’un voisin."
-              : "Routes commerciales · " + stats.routes) +
+              ? donor
+                ? "Explore les brumes ou fais une offrande à " +
+                  gods[donor.owner] +
+                  " (" +
+                  donor.name +
+                  ") pour recevoir une caisse au port."
+                : "Choisis une île sur la carte. Explore les brumes, puis fonde une colonie ou gagne la confiance d’un voisin."
+              : (tradeReadout(r) ?? "Routes commerciales · " + stats.routes)) +
             (r.peace > r.time
               ? "<br>Trêve · " + seconds(r.peace - r.time)
               : "") +
@@ -615,37 +636,52 @@ export function navigation(
               ? "<br>Marées · " + seconds(r.tide - r.time)
               : "") +
             "</p>";
+        }
       } else
         html +=
           "<p>Envoie un navire pour découvrir ses ressources et ses habitants.</p>";
+      if (welcome && (selected === 0 || selected === welcome.from))
+        html +=
+          '<p class="voyage" data-welcome-transit>Caisse de ' +
+          r.lands[welcome.from].name +
+          " · " +
+          WELCOME_LOAD_LABEL +
+          " · " +
+          voyageSeconds(welcome, r.time) +
+          " s avant le port</p>";
       for (const f of r.ships.filter(
         (f) => f.to === selected && f.mission !== "trade",
       )) {
-        html +=
+        const activeAppui = appui.includes(f);
+        const home = f.detachment ? r.lands[f.detachment.home].name : "";
+        const voyage =
           '<p class="voyage">' +
           (f.detachment
             ? (f.detachment.returning
                 ? "Retour des renforts · "
-                : "Renfort de ") + r.lands[f.detachment.home].name
+                : /^[aeiouyàâéèêïôù]/i.test(home)
+                  ? "Renfort d’"
+                  : "Renfort de ") + home
             : fleetNames[f.mission] + " · " + gods[f.god]) +
           " · " +
-          (playerCrossing(f, r.time)
-            ? voyageSeconds(f, r.time) + " s"
-            : f.detachment && !f.detachment.returning
-              ? "En place"
-              : seconds(f.end - r.time)) +
+          (f.detachment && !f.detachment.returning && !activeAppui
+            ? "Hors combat"
+            : playerCrossing(f, r.time)
+              ? voyageSeconds(f, r.time) + " s"
+              : f.detachment && !f.detachment.returning
+                ? "En place"
+                : seconds(f.end - r.time)) +
           (hostile(f) && l.known
             ? f.arrival <= r.time
               ? " · Combat"
               : " · En mer"
             : "") +
           "</p>";
+        if (activeAppui) appuiVoyages += voyage;
+        else html += voyage;
         if (hostile(f) && l.known) {
-          const { force, guard, protectedUntilEnd, repelled } = resistance(
-            l,
-            r,
-            f,
-          );
+          const { force, projectedForce, guard, protectedUntilEnd, repelled } =
+            (f === battle && outlook) || resistance(l, r, f);
           const favorable = f.god === 0 ? !repelled : repelled;
           const phase =
             r.time < f.arrival
@@ -672,20 +708,37 @@ export function navigation(
             html +=
               '<p class="income">Un seul choix · Grâce ou Élan dans les 5 dernières secondes.</p>';
 
-          html +=
+          const pendingAppui = f === battle && projectedForce > force;
+          const forceLine =
             '<p class="' +
             (favorable ? "safe" : "danger") +
             '">' +
             (protectedUntilEnd
               ? "Bouclier actif"
-              : repelled
-                ? "Défense favorite"
-                : "Avantage offensif") +
+              : pendingAppui
+                ? "Force actuelle"
+                : repelled
+                  ? "Défense favorite"
+                  : "Avantage offensif") +
             " · " +
             force +
             " contre " +
             guard +
             "</p>";
+          if (f === battle && appui.length) {
+            appuiForecast = forceLine;
+            if (pendingAppui) {
+              const oneComing =
+                appui.filter((ship) => ship.arrival > r.time).length === 1;
+              appuiForecast +=
+                '<p class="income support-forecast">' +
+                projectedForce +
+                (oneComing
+                  ? " si le renfort arrive"
+                  : " si les renforts arrivent") +
+                "</p>";
+            }
+          } else html += forceLine;
         }
       }
       const zoomButton = l.known
@@ -719,11 +772,19 @@ export function navigation(
           priority.includes(id) ? priority.indexOf(id) : 10;
         actions.sort((a, b) => score(a.id) - score(b.id));
       }
-      const support = actions.filter((a) => a.id.startsWith("reinforce-"));
-      if (support.length)
+      const support = actions.filter(
+        (a) =>
+          a.id.startsWith("reinforce-") &&
+          !appui.some((f) => a.id === "reinforce-" + f.detachment?.home),
+      );
+      if (support.length || appui.length)
         html =
-          "<h3>Appui naval</h3>" +
+          '<h3 class="appui-heading' +
+          (support.length === 1 ? " appui-only" : "") +
+          '">Appui naval</h3>' +
           support.map(orderButton).join("") +
+          appuiForecast +
+          appuiVoyages +
           '<p class="income">Pacte rompu ou port perdu : le renfort se replie.</p>' +
           html;
       for (const a of actions)

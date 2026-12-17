@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { generate } from "../src/realm.ts";
+import { generate, realm } from "../src/realm.ts";
 import { create } from "../src/sim.ts";
 
 test("Les îles annoncent la sélection et leur alerte sans ajouter de texte sur la carte", async ({
@@ -18,6 +18,8 @@ test("Les îles annoncent la sélection et leur alerte sans ajouter de texte sur
   Object.assign(route, { owner: 0, pop: 14, route: true, fort: 2 });
   Object.assign(shortage, { owner: 0, pop: 14, crisis: 150 });
   Object.assign(attacked, { owner: 0, pop: 14, route: true, fort: 2 });
+  realm(town);
+  shortage.town.food = 0;
   town.realm.ships.push(
     {
       from: rival.id,

@@ -43,8 +43,15 @@ export function view(
   scene.add(hemi, sun, hearth);
   const { ground, water, snowCover } = island(scene, s.seed);
   decorate(scene, s, "village");
+  const cargo = document.querySelector<HTMLElement>("#trade-receipt")!,
+    cargoTitle = cargo.querySelector("strong")!,
+    cargoAmount = cargo.querySelector("span")!;
   const update = models(scene),
-    fx = effects(scene, s.seed);
+    fx = effects(scene, s.seed, () => {
+      cargo.hidden = true;
+    });
+  let shownTrade: ReturnType<typeof fx.tradeReceipt>;
+  let cargoWidth = 0;
   let angle = 0.1,
     tilt = 0.84,
     span = 21,
@@ -263,6 +270,41 @@ export function view(
       ((1 - projected.y) * innerHeight) / 2,
     ];
   }
+  function drawTradeLabel() {
+    const receipt = fx.tradeReceipt();
+    if (!receipt) return;
+    const [x, y] = project(fx.tradeSpot);
+    // Do not float the name over the HUD when the player aims the camera off the court.
+    if (x < 18 || x > innerWidth - 18 || y < 97 || y > innerHeight - 92) {
+      cargo.hidden = true;
+      return;
+    }
+    const rewritten = shownTrade !== receipt;
+    if (rewritten) {
+      shownTrade = receipt;
+      cargoTitle.textContent =
+        receipt.deliveries === 1
+          ? "Fret · " + receipt.name
+          : receipt.deliveries + " frets reçus";
+      cargoAmount.textContent = [
+        receipt.food && "+" + receipt.food + " vivres",
+        receipt.wood && "+" + receipt.wood + " bois",
+        receipt.stone && "+" + receipt.stone + " pierres",
+        receipt.gold && "+" + receipt.gold + " or",
+        receipt.glory && "+" + receipt.glory + " ferveur",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    if (cargo.hidden || rewritten) {
+      cargo.hidden = false;
+      cargoWidth = cargo.offsetWidth;
+    }
+    const left = innerWidth - x < cargoWidth + 16;
+    cargo.classList.toggle("left", left);
+    cargo.style.left = Math.round(x + (left ? -11 : 11)) + "px";
+    cargo.style.top = Math.round(y) + "px";
+  }
   function render(
     dt: number,
     title: boolean,
@@ -352,6 +394,7 @@ export function view(
       shadowTimer = mode === 2 ? 0 : 0.1;
     }
     renderer.render(scene, camera);
+    if (ui && !fixed) drawTradeLabel();
   }
   return {
     render,

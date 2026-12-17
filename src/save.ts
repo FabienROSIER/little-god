@@ -1,4 +1,4 @@
-import { SUPPORT_CREW, validRealm } from "./realm.ts";
+import { colonyRecoveryStock, SUPPORT_CREW, validRealm } from "./realm.ts";
 import type { State } from "./sim";
 const key = "little-god-v1";
 export function load(): State | null {
@@ -15,6 +15,10 @@ export function load(): State | null {
             l.town.people.length !== l.pop)
         )
           delete l.town;
+        if (l.town) {
+          l.town.dry = 0;
+          if (l.town.food >= colonyRecoveryStock(l.pop)) l.crisis = 0;
+        }
       }
       s.realm.ships = s.realm.ships.filter((f) => {
         if (f.mission !== "support") return true;

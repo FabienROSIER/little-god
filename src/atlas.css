@@ -418,6 +418,13 @@ main #archipel.danger {
 #info.combat p {
   margin: 4px 0;
 }
+#info h3.appui-heading {
+  margin: 0 0 4px;
+}
+#info h3.appui-only + button[data-action^="reinforce-"] {
+  width: 100%;
+  margin-inline: 0;
+}
 #info.combat .phase {
   clear: both;
 }

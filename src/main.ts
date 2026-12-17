@@ -1,5 +1,5 @@
 import { navigation } from "./atlas";
-import { advance } from "./realm";
+import { advance, WELCOME_DELIVERED, WELCOME_CANCELLED } from "./realm";
 
 import { arena } from "./arena";
 import {
@@ -41,6 +41,7 @@ let title = true,
   focus: Person | Site | undefined;
 let message = "",
   until = 0;
+let shownWelcome = s.realm?.welcomeCrate;
 function say(text: string) {
   message = text;
   until = performance.now() + 3200;
@@ -192,6 +193,7 @@ function modal(
   openedOnPointerUp = false,
   lead?: ModalLead,
 ) {
+  game.fx.resetTradeReceipt();
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;
   const heading = el("dialog h2");
@@ -382,11 +384,18 @@ el("#journal").onclick = () => {
 };
 const completedHomes = () =>
   s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length;
+const constructionGap = () => ({
+  wood: Math.max(0, BUILD_MATERIALS.wood - s.wood),
+  stone: Math.max(0, BUILD_MATERIALS.stone - s.stone),
+});
+const stoneQuantity = (count: number) =>
+  `${count} pierre${count === 1 ? "" : "s"}`;
 function openVillage() {
   const builder = worksInProgress();
+  const gap = constructionGap();
   const missing = [
-    s.wood < 9 ? 9 - s.wood + " bois" : "",
-    s.stone < 4 ? 4 - s.stone + " pierres" : "",
+    gap.wood ? gap.wood + " bois" : "",
+    gap.stone ? stoneQuantity(gap.stone) : "",
   ].filter(Boolean);
   const wait = missing.length
     ? "Manque pour un chantier : " +
@@ -600,7 +609,14 @@ hint.onclick = () => {
     populate(s, 8);
     s.food += 25;
   } else if (power >= 0) power = -1;
-  else if (performance.now() >= until) return openVillage();
+  else if (performance.now() >= until) {
+    if (hint.hasAttribute("data-stone-shortcut")) {
+      // Give the native dialog an explicit return target, including after a touch.
+      hint.focus({ preventScroll: true });
+      return openResource(3);
+    }
+    return openVillage();
+  }
   until = 0;
   hud();
 };
@@ -883,6 +899,12 @@ el("#balance").innerHTML = resources(
 );
 function hud() {
   atlas.update();
+  const welcome = s.realm?.welcomeCrate;
+  if (!title && !pause && !atlas.active() && welcome !== shownWelcome) {
+    if (welcome === "delivered") say(WELCOME_DELIVERED);
+    else if (welcome === "cancelled") say(WELCOME_CANCELLED);
+    shownWelcome = welcome;
+  }
   const close = game.wide();
   el("#home").textContent = close ? "⊕" : "⌖";
   el("#home").setAttribute(
@@ -965,23 +987,44 @@ function hud() {
 
   el("#energy span").style.width = s.energy + "%";
   el("#energy b").textContent = "ϟ " + Math.floor(s.energy) + " / 100";
+  const pendingHome = s.sites.some(
+    (site) => site.kind === "Maison" && site.built < 1,
+  );
   const villagePlanHint =
     wish?.i !== 0 &&
     wish?.i !== 2 &&
     canChooseVillagePlan(s) &&
-    (s.level === 2 ||
-      s.sites.some((site) => site.kind === "Maison" && site.built < 1))
+    (s.level === 2 || pendingHome)
       ? "Prochain chantier · Choisir ›"
       : undefined;
+  const showingMessage = performance.now() < until;
+  const gap = constructionGap();
+  const stoneHint =
+    s.people.length &&
+    s.level === 1 &&
+    s.tutorial < 3 &&
+    !wish &&
+    !building &&
+    !pendingHome &&
+    !villagePlanHint &&
+    !pause &&
+    !showingMessage &&
+    power < 0 &&
+    !gap.wood &&
+    gap.stone > 0
+      ? `Il manque ${stoneQuantity(gap.stone)} · Récolte ›`
+      : undefined;
+  hint.toggleAttribute("data-stone-shortcut", !!stoneHint);
   hint.textContent = !s.people.length
     ? "Repeupler l’île"
     : pause
       ? "Temps suspendu"
-      : performance.now() < until
+      : showingMessage
         ? message
         : power >= 0
           ? powers[power] + " · " + guide[power] + "  ×"
           : (villagePlanHint ??
+            stoneHint ??
             [
               "Pouvoir : choisis une icône, puis touche l’île · Aide",
               "Touche un habitant ou une maison · Aide",
@@ -1020,7 +1063,10 @@ ${p.fire ? "En feu · " + Math.ceil(p.fire / 10) + " s" : (p.ruinsUntil ?? 0) > 
 setInterval(persist, 20000);
 window.addEventListener("pagehide", persist);
 document.onvisibilitychange = () => {
-  if (document.hidden) persist();
+  if (document.hidden) {
+    game.fx.resetTradeReceipt();
+    persist();
+  }
   if (!title) sound(audio && !document.hidden);
 };
 window.addEventListener("keydown", (e) => {
@@ -1072,10 +1118,12 @@ function frame(now: number) {
     game.adapt(dt);
     const entries = s.log[0],
       population = s.people.length;
+    const atSea = atlas.active(),
+      onTrade = !atSea && !el("main").hidden ? game.fx.receiveTrade : undefined;
     acc += dt * speed;
     while (acc >= 0.1) {
-      tick(s, atlas.active() ? undefined : burst);
-      advance(s);
+      tick(s, atSea ? undefined : burst);
+      advance(s, onTrade);
       acc -= 0.1;
     }
     if (population < s.people.length) tone(990);

@@ -5,6 +5,7 @@ import type { State } from "./sim";
 import { settlement, localSeed } from "./settlement";
 import { height } from "./world";
 import { flags, type Land } from "./realm";
+import { drawWorkshop } from "./workshop-model";
 
 export function province(capital: State, l: Land) {
   const root = new T.Group(),
@@ -95,6 +96,7 @@ export function province(capital: State, l: Land) {
         );
       }
     }
+    drawWorkshop(banner.put, seed, l, zoom);
     banner.flush();
   }
   return { root, draw };

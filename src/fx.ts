@@ -2,12 +2,17 @@ import * as T from "three";
 import { batch } from "./models";
 import { height, type Point } from "./world";
 import type { State } from "./sim";
+import type { TradeReceipt } from "./realm";
 import { deliveryMotion, parcelPose } from "./delivery-motion";
 import { WIND_CUE_LIFE, windStrokes } from "./wind-motion";
 import type R from "@dimforge/rapier3d-compat";
 import { impactRadius, SITE_AREA } from "./spell-area";
 const colors = [0xa9faff, 0xaff44a, 0xff9834, 0xffe674, 0xe6fcff, 0xff6524];
-export function effects(scene: T.Scene, seed: number) {
+export function effects(
+  scene: T.Scene,
+  seed: number,
+  hideTradeLabel: () => void,
+) {
   const particles = batch(scene, 850),
     events: {
       q: Point;
@@ -39,7 +44,10 @@ export function effects(scene: T.Scene, seed: number) {
     .catch((error: unknown) => {
       // Only optional bouncing debris uses Rapier. Keep the spell, flash and
       // ballistic particles when its asset is unavailable on a slow network.
-      console.warn("Les débris 3D optionnels n’ont pas pu être chargés.", error);
+      console.warn(
+        "Les débris 3D optionnels n’ont pas pu être chargés.",
+        error,
+      );
       return undefined;
     });
   const ring = new T.RingGeometry(0.94, 1, 60).rotateX(-Math.PI / 2);
@@ -138,9 +146,65 @@ export function effects(scene: T.Scene, seed: number) {
       });
   }
   const receipts = deliveryMotion();
+  // One short-lived parcel on the outer edge of the real delivery court.
+  const tradeSpot = { x: 0.88, z: 2.92 };
+  const tradeGround = height(seed, tradeSpot.x, tradeSpot.z) + 0.04;
+  let tradeAge = Infinity;
+  let trade: (TradeReceipt & { deliveries: number }) | undefined;
+  function receiveTrade(receipt: TradeReceipt) {
+    // All ships credited in this frame use a single visual and real total.
+    const prior = tradeAge === 0 ? trade : undefined;
+    trade = {
+      ...receipt,
+      deliveries: 1 + (prior?.deliveries ?? 0),
+      food: receipt.food + (prior?.food ?? 0),
+      wood: receipt.wood + (prior?.wood ?? 0),
+      stone: receipt.stone + (prior?.stone ?? 0),
+      gold: receipt.gold + (prior?.gold ?? 0),
+      glory: receipt.glory + (prior?.glory ?? 0),
+    };
+    tradeAge = 0;
+  }
+  function resetTradeReceipt() {
+    trade = undefined;
+    tradeAge = Infinity;
+    hideTradeLabel();
+  }
+  function resetDeliveries() {
+    receipts.reset();
+    resetTradeReceipt();
+  }
+  function drawTrade(dt: number, worldPerPixel: number) {
+    if (!trade) return;
+    if ((tradeAge += dt) >= 2.85) {
+      resetTradeReceipt();
+      return;
+    }
+    const { x, z } = tradeSpot;
+    const k = Math.min(1.58, Math.max(0.9, worldPerPixel * 22));
+    const settle = reduced.matches
+      ? 0
+      : 0.17 * Math.max(0, 1 - tradeAge / 0.27) ** 2;
+    const y = tradeGround + settle + 0.2 * k;
+    const put = particles.put;
+    put("box", 0xbc7544, x, y, z, 0.7 * k, 0.38 * k, 0.48 * k);
+    put("box", 0xe7b47c, x, y + 0.19 * k, z, 0.73 * k, 0.065 * k, 0.5 * k);
+    for (const edge of [-1, 1])
+      put(
+        "box",
+        0x2d6871,
+        x + edge * 0.2 * k,
+        y + 0.006 * k,
+        z,
+        0.09 * k,
+        0.44 * k,
+        0.52 * k,
+      );
+  }
   let remainder = 0;
   function draw(dt: number, village?: State, worldPerPixel = 0) {
     particles.reset();
+    if (village) drawTrade(dt, worldPerPixel);
     for (let i = gusts.length - 1; i >= 0; i--) {
       const gust = gusts[i];
       if ((gust.age += dt) >= WIND_CUE_LIFE) {
@@ -417,7 +481,7 @@ export function effects(scene: T.Scene, seed: number) {
     particles.flush();
   }
   function clear() {
-    receipts.reset();
+    resetDeliveries();
     for (const event of events) release(event);
     events.length = 0;
     gusts.length = 0;
@@ -426,5 +490,15 @@ export function effects(scene: T.Scene, seed: number) {
     bodies = [];
     flash.intensity = 0;
   }
-  return { draw, burst, ready, clear, resetDeliveries: receipts.reset };
+  return {
+    draw,
+    burst,
+    ready,
+    clear,
+    resetDeliveries,
+    receiveTrade,
+    resetTradeReceipt,
+    tradeReceipt: () => trade,
+    tradeSpot,
+  };
 }

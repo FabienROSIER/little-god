@@ -87,3 +87,114 @@ test("L’offensive ralentit depuis ×4 pour rendre le renfort allié lisible au
     await page.close();
   }
 });
+
+test("l’ancienne carte montre la force actuelle, les deux ETA et l’appui prévu au toucher", async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 640 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const town = prepareSylve(true);
+  try {
+    await page.addInitScript(
+      (state) => localStorage.setItem("little-god-v1", JSON.stringify(state)),
+      town,
+    );
+    await page.goto(baseURL);
+    await page.getByRole("button", { name: "Continuer" }).tap();
+    await page.locator("#pause").tap();
+    await page.locator("#archipel").tap();
+    await page.locator("#land-5").tap();
+    await page.locator("[data-action=attack]").tap();
+    await page.getByRole("button", { name: "Confirmer", exact: true }).tap();
+
+    const panel = page.locator("#info");
+    const fullyVisible = (locator) =>
+      locator.evaluate((el) => {
+        const clip = el.closest("#info").getBoundingClientRect();
+        const row = el.getBoundingClientRect();
+        return row.top >= clip.top && row.bottom <= clip.bottom;
+      });
+    // Real taps at the current visible coordinates; no Playwright auto-scroll for the appui choices.
+    for (const id of [3, 1]) {
+      const button = panel.locator(`[data-action=reinforce-${id}]`);
+      await expect(button).toBeEnabled();
+      const hit = await button.evaluate((el) => {
+        const info = el.closest("#info");
+        const clip = info.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        const x = b.left + b.width / 2;
+        const y = b.top + b.height / 2;
+        return {
+          x,
+          y,
+          visible:
+            info.scrollTop === 0 &&
+            b.top >= clip.top &&
+            b.bottom <= clip.bottom &&
+            el.contains(document.elementFromPoint(x, y)),
+        };
+      });
+      expect(
+        hit.visible,
+        `Renfort ${id} visible en entier sans défilement`,
+      ).toBe(true);
+      await page.touchscreen.tap(hit.x, hit.y);
+      if (id === 3) {
+        const projected = panel.locator(".support-forecast");
+        const allyVoyage = panel
+          .locator(".voyage")
+          .filter({ hasText: "Cendre" });
+        await expect(projected).toHaveText(/41 si le renfort arrive/);
+        await expect(allyVoyage).toHaveText(/\b10 s\b/);
+        expect(
+          await fullyVisible(projected),
+          "prévision visible dès le premier envoi",
+        ).toBe(true);
+        expect(
+          await fullyVisible(allyVoyage),
+          "ETA de Cendre visible à côté du renfort restant",
+        ).toBe(true);
+        await page.screenshot({
+          path: "captures/appui-naval-projection-un-renfort.png",
+          animations: "disabled",
+        });
+      }
+    }
+    const saved = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("little-god-v1")),
+    );
+    expect(
+      saved.realm.ships
+        .filter((f) => f.mission === "support")
+        .map((f) => f.from),
+    ).toEqual([3, 1]);
+    expect(saved.realm.lands.map(({ x, z }) => [x, z])).toEqual(
+      town.realm.lands.map(({ x, z }) => [x, z]),
+    );
+    await expect(
+      panel.getByRole("heading", { name: "Appui naval" }),
+    ).toBeVisible({ timeout: 2000 });
+    const indicators = [
+      [panel.locator(".danger"), /Force actuelle · 35 contre 37/],
+      [panel.locator(".support-forecast"), /47 si les renforts arrivent/],
+      [panel.locator(".voyage").filter({ hasText: "Cendre" }), /\b10 s\b/],
+      [panel.locator(".voyage").filter({ hasText: "Opale" }), /\b15 s\b/],
+    ];
+    for (const [locator, copy] of indicators) {
+      await expect(locator).toHaveText(copy);
+      expect(await fullyVisible(locator)).toBe(true);
+    }
+    await page.screenshot({
+      path: "captures/appui-naval-projection-ancienne-carte.png",
+      animations: "disabled",
+    });
+    await panel.locator("[data-action=recall]").tap();
+    await expect(panel.locator(".support-forecast")).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+});
