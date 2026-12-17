@@ -971,6 +971,12 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (trials.active()) {
+    if (
+      e.code === "Space" &&
+      e.target instanceof HTMLButtonElement &&
+      e.target.closest("#arena")
+    )
+      return;
     if (e.code === "Space" || e.key === "Escape") {
       e.preventDefault();
       trials.pause();

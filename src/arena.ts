@@ -87,11 +87,21 @@ export function arena(
     spell = -1,
     acc = 0,
     feedback = "",
-    until = 0;
+    until = 0,
+    villageControl: HTMLElement | null = null;
   const profile = read(),
     panel = $("curtain"),
     card = $("card"),
+    controls = [$("meters"), $("rifts"), $("deck")],
     markers = new Map<number, HTMLButtonElement>();
+  function showCurtain(open: boolean) {
+    for (const group of controls) group.inert = open;
+    panel.hidden = !open;
+  }
+  function returnToPlay() {
+    showCurtain(false);
+    $("halt").focus({ preventScroll: true });
+  }
   function crown() {
     const unlocked = profile.medals === 7;
     s.crowned = unlocked;
@@ -130,8 +140,12 @@ export function arena(
     actions: [string, () => void][],
     row = false,
   ) {
-    panel.hidden = false;
+    showCurtain(true);
     card.replaceChildren();
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", "arena-menu-title");
+    card.setAttribute("aria-describedby", "arena-menu-summary");
     card.classList.toggle("row", row);
     card.classList.toggle("lobby", actions.length >= 5);
     const caption = document.createElement("small"),
@@ -139,7 +153,10 @@ export function arena(
       body = document.createElement("p"),
       choices = document.createElement("div");
     caption.textContent = label;
+    h.id = "arena-menu-title";
+    h.tabIndex = -1;
     h.textContent = title;
+    body.id = "arena-menu-summary";
     body.textContent = description;
     card.append(caption, h, body, choices);
     for (const [text, fn] of actions) {
@@ -148,7 +165,24 @@ export function arena(
       button.onclick = fn;
       choices.append(button);
     }
+    card.onkeydown = (event) => {
+      if (event.key !== "Tab") return;
+      const first = choices.querySelector<HTMLButtonElement>(
+        "button:first-child",
+      );
+      const last = choices.querySelector<HTMLButtonElement>("button:last-child");
+      const focused = document.activeElement;
+      if (!first || !last) return;
+      const wrap = event.shiftKey
+        ? focused === first || focused === h
+        : focused === last;
+      if (wrap) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
     card.scrollTop = 0;
+    h.focus({ preventScroll: true });
   }
   function clearMarkers() {
     markers.clear();
@@ -159,12 +193,22 @@ export function arena(
     run = undefined;
     world = undefined;
     clearMarkers();
+    showCurtain(false);
     $("arena").hidden = true;
     $("main").hidden = false;
     game.fx.clear();
     returnHome();
+    (villageControl ?? $("trials")).focus({ preventScroll: true });
+    villageControl = null;
   }
   function enter() {
+    const active = document.activeElement;
+    if (
+      $("arena").hidden &&
+      active instanceof HTMLElement &&
+      $("main").contains(active)
+    )
+      villageControl = active;
     resetWinter();
     run = undefined;
     world = undefined;
@@ -290,7 +334,7 @@ export function arena(
     spell = -1;
     acc = 0;
     until = 0;
-    panel.hidden = true;
+    returnToPlay();
     sync(run);
     tone(175);
   }
@@ -307,12 +351,7 @@ export function arena(
               refugeRules
           : winterRules,
         [
-          [
-            "Reprendre",
-            () => {
-              panel.hidden = true;
-            },
-          ],
+          ["Reprendre", returnToPlay],
           ["Quitter ce défi", lobby],
         ],
       );
@@ -324,12 +363,7 @@ export function arena(
       "Temps suspendu",
       "Touche les étoiles dorées pour regagner 25 énergie. La météorite ferme les failles ordinaires, mais brise ta série. Un mauvais contre coûte 1,5 s et 5 énergie.",
       [
-        [
-          "Reprendre",
-          () => {
-            panel.hidden = true;
-          },
-        ],
+        ["Reprendre", returnToPlay],
         ["Quitter ce défi", lobby],
       ],
     );
@@ -349,7 +383,7 @@ export function arena(
           relics[i].join("\n"),
           () => {
             choose(t, i);
-            panel.hidden = true;
+            returnToPlay();
             acc = 0;
             sync(t);
           },
@@ -537,7 +571,7 @@ export function arena(
     game.fx.clear();
     acc = 0;
     until = 0;
-    panel.hidden = true;
+    returnToPlay();
     $("arena").classList.add("frost");
     $("arena").setAttribute(
       "aria-label",
