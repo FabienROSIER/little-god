@@ -104,6 +104,7 @@ test("En portrait étroit, le village garde l’objectif, une prière lisible et
   await page.getByRole("button", { name: "Continuer" }).tap();
   const prayer = page.locator("#journal");
   await expect(prayer).toContainText("Faire pousser des arbres");
+  await expect(prayer).toContainText("Plantes");
   expect(
     await prayer.evaluate((el) => {
       const text = document.createRange();
