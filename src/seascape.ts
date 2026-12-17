@@ -74,51 +74,85 @@ export function chart(
     c: number,
     size: number,
     wake: boolean,
+    appui: boolean,
   ) {
     const y = size * (0.18 + Math.sin(t * 3 + x) * 0.035);
     put("stone", 0x663525, x, y, z, 0.77 * size, 0.52 * size, 1.86 * size, yaw);
+    const forwardX = appui ? Math.sin(yaw) * size : 0,
+      forwardZ = appui ? Math.cos(yaw) * size : 0,
+      mastX = x + forwardX * 0.47,
+      mastZ = z + forwardZ * 0.47;
     put(
       "pole",
       0x663525,
-      x,
-      y + 0.83 * size,
-      z,
+      mastX,
+      y + (appui ? 0.76 : 0.83) * size,
+      mastZ,
       0.08 * size,
-      1.68 * size,
+      (appui ? 1.5 : 1.68) * size,
       0.08 * size,
     );
     put(
       "box",
       0xfff5cc,
-      x,
-      y + 0.95 * size,
-      z,
-      0.95 * size,
-      1.04 * size,
+      mastX,
+      y + (appui ? 0.9 : 0.95) * size,
+      mastZ,
+      (appui ? 0.83 : 0.95) * size,
+      (appui ? 0.98 : 1.04) * size,
       0.14 * size,
       yaw + 0.48,
     );
-    put(
-      "box",
-      c,
-      x,
-      y + 0.97 * size,
-      z,
-      1 * size,
-      0.25 * size,
-      0.19 * size,
-      yaw + 0.48,
-    );
-    put(
-      "box",
-      c,
-      x + 0.2 * size,
-      y + 1.62 * size,
-      z,
-      0.51 * size,
-      0.25 * size,
-      0.08 * size,
-    );
+    if (appui) {
+      // Reassign the stripe and pennant boxes to a second mast and sail.
+      // Same material batches and triangle budget; keep the divine colour.
+      const aftX = x - forwardX * 0.52,
+        aftZ = z - forwardZ * 0.52;
+      put(
+        "box",
+        0x663525,
+        aftX,
+        y + 0.64 * size,
+        aftZ,
+        0.075 * size,
+        1.28 * size,
+        0.075 * size,
+        yaw,
+      );
+      put(
+        "box",
+        c,
+        aftX,
+        y + 0.78 * size,
+        aftZ,
+        0.74 * size,
+        0.86 * size,
+        0.14 * size,
+        yaw + 0.48,
+      );
+    } else {
+      put(
+        "box",
+        c,
+        x,
+        y + 0.97 * size,
+        z,
+        1 * size,
+        0.25 * size,
+        0.19 * size,
+        yaw + 0.48,
+      );
+      put(
+        "box",
+        c,
+        x + 0.2 * size,
+        y + 1.62 * size,
+        z,
+        0.51 * size,
+        0.25 * size,
+        0.08 * size,
+      );
+    }
     if (!wake) return;
     for (let j = 0; j < 4; j++)
       put(
@@ -290,6 +324,7 @@ export function chart(
         flags[f.god],
         zoom ? 0.52 : 1.18,
         !guide.length,
+        f.mission === "support",
       );
       if (hostile(f) && (!zoom || b.id === selected)) {
         const cx = horizontal(b),

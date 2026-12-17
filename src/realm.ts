@@ -359,7 +359,7 @@ export function defense(l: Land, r: Realm) {
 }
 function reinforces(
   support: Fleet,
-  assault: Fleet,
+  assault: Pick<Fleet, "to" | "start">,
 ): support is Fleet & { detachment: Detachment } {
   return (
     support.mission === "support" &&
@@ -505,6 +505,14 @@ function crossingTicks(r: Realm, from: number, to: number) {
     ? Math.floor(duration / 2)
     : duration;
 }
+function voyageWindow(r: Realm, from: number, to: number, mission: Mission) {
+  const arrival = r.time + crossingTicks(r, from, to);
+  return {
+    start: r.time,
+    arrival,
+    end: arrival + (mission === "attack" || mission === "raid" ? 100 : 0),
+  };
+}
 function sail(
   r: Realm,
   from: number,
@@ -513,20 +521,24 @@ function sail(
   strength = 0,
 ) {
   const god = r.lands[from].owner;
-  const arrival = r.time + crossingTicks(r, from, to);
   r.ships.push({
     from,
     to,
     mission,
     god,
-    start: r.time,
-    arrival,
-    end: arrival + (["attack", "raid"].includes(mission) ? 100 : 0),
+    ...voyageWindow(r, from, to, mission),
     strength,
     boost: 0,
   });
 }
-function supportOptions(r: Realm, assault: Fleet) {
+const fasterSupport = (
+  a: { home: Land; travel: number },
+  b: { home: Land; travel: number },
+) => a.travel - b.travel || a.home.id - b.home.id;
+function supportOptions(
+  r: Realm,
+  assault: Pick<Fleet, "to" | "start" | "end">,
+) {
   if (
     assault.end <= r.time ||
     r.ships.filter((ship) => reinforces(ship, assault)).length >= maxDetachments
@@ -559,13 +571,30 @@ function supportOptions(r: Realm, assault: Fleet) {
                   : "";
       return { home, travel, crew, reason };
     })
-    .sort((a, b) => a.travel - b.travel || a.home.id - b.home.id);
+    .sort(fasterSupport);
   // One legible offer from your own ports and one from an ally, if available.
   return [true, false].flatMap((controlled) => {
     const group = options.filter((o) => (o.home.owner === 0) === controlled);
     const option = group.find((o) => !o.reason) ?? group[0];
     return option ? [option] : [];
   });
+}
+function closestOffensiveSupport(r: Realm, to: number) {
+  const [option] = supportOptions(r, {
+    to,
+    ...voyageWindow(r, 0, to, "attack"),
+  })
+    .filter((candidate) => !candidate.reason)
+    .sort(fasterSupport);
+  if (!option) return;
+  return {
+    id: option.home.id,
+    name: option.home.name,
+    travel: option.travel,
+    inhabitants: SUPPORT_CREW,
+    food: supportFood,
+    force: SUPPORT_CREW * supportPerPerson,
+  };
 }
 function turnSupport(r: Realm, ship: Fleet) {
   const team = ship.detachment;
@@ -946,6 +975,7 @@ export type Order = {
   cost: string;
   reason: string;
   detail?: string;
+  supportPreview?: () => ReturnType<typeof closestOffensiveSupport>;
   execute: () => string;
 };
 export function orders(s: State, id: number) {
@@ -984,7 +1014,7 @@ export function orders(s: State, id: number) {
       )
         reason =
           k === "glory" ? "Conserver 85 ferveur" : "Manque de " + costNames[k];
-    items.push({
+    const item: Order = {
       id: key,
       title,
       cost,
@@ -1004,7 +1034,9 @@ export function orders(s: State, id: number) {
         progress(s, r);
         return r.history[0];
       },
-    });
+    };
+    items.push(item);
+    return item;
   }
   function miracle(
     key: string,
@@ -1265,7 +1297,7 @@ export function orders(s: State, id: number) {
             : "",
     );
     if (!friend) {
-      add(
+      const attack = add(
         "attack",
         "Offensive · force " + might(s),
         { wood: 20, food: 26, gold: 8 },
@@ -1288,6 +1320,8 @@ export function orders(s: State, id: number) {
                 ? "12 habitants requis"
                 : "",
       );
+      if (!attack.reason)
+        attack.supportPreview = () => closestOffensiveSupport(r, id);
     } else
       add("break", "Rompre le pacte", {}, () => {
         r.pacts = r.pacts.filter((g) => g !== l.owner);

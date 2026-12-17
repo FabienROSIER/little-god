@@ -25,9 +25,34 @@ test("L’offensive ralentit depuis ×4 pour rendre le renfort allié lisible au
     await page.locator("#seaSpeed").tap();
     await expect(page.locator("#seaSpeed")).toHaveText("×4");
     await page.locator("#land-5").tap();
-    await page.locator("[data-action=attack]").tap();
-    await page.getByRole("button", { name: "Confirmer", exact: true }).tap();
+    const attack = page.locator("[data-action=attack]");
+    const group = page.getByRole("dialog", { name: "Sylve" });
+    const readSave = () =>
+      page.evaluate(() => localStorage.getItem("little-god-v1"));
+    await expect(page.locator("#seaPause")).toHaveAttribute(
+      "aria-label",
+      "Reprendre",
+    );
+    const beforeAttack = await readSave();
+    await attack.tap();
+    await expect(group).toContainText(/Force \d+ contre \d+/);
+    await expect(group).toContainText(
+      /Cendre · 9 s · \+6 si le renfort arrive/,
+    );
+    await expect(group).toContainText("3 habitants mobilisés, 6 vivres locaux");
+    expect(await readSave()).toBe(beforeAttack);
+    await group.getByRole("button", { name: "Retour" }).tap();
+    expect(await readSave()).toBe(beforeAttack);
+    await attack.tap();
+    await group.getByRole("button", { name: "Confirmer" }).tap();
     await expect(page.locator("#seaSpeed")).toHaveText("×1");
+    const outbound = JSON.parse(await readSave());
+    expect(
+      outbound.realm.ships.some((ship) => ship.mission === "support"),
+    ).toBe(false);
+    expect(outbound.realm.lands[3].town.food).toBe(
+      JSON.parse(beforeAttack).realm.lands[3].town.food,
+    );
 
     const panel = page.locator("#info");
     await expect(

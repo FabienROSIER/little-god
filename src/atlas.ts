@@ -238,27 +238,47 @@ export function navigation(
       update();
     };
     if (["break", "attack", "settle"].includes(key)) {
+      const support =
+        key === "attack"
+          ? orders(s, island)
+              .find((action) => action.id === key)
+              ?.supportPreview?.()
+          : undefined;
       const descriptions: Record<string, string> = {
         settle:
           "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
         attack:
-          risk(s, r.lands[selected], r) +
+          risk(s, r.lands[island], r) +
           " · Force " +
           might(s) +
           " contre " +
-          defense(r.lands[selected], r) +
-          ". À égalité, la défense gagne. Une conquête pousse les rivaux à se fortifier et accélère leurs ripostes. Tu peux rappeler la flotte avant son arrivée pour récupérer la moitié du bois et des vivres.",
+          defense(r.lands[island], r) +
+          ". À égalité, la défense gagne." +
+          (support
+            ? "\n\nAppui à demander après le départ : " +
+              support.name +
+              " · " +
+              seconds(support.travel) +
+              " · +" +
+              support.force +
+              " si le renfort arrive. " +
+              support.inhabitants +
+              " habitants mobilisés, " +
+              support.food +
+              " vivres locaux."
+            : "") +
+          (support ? "\n" : " ") +
+          "Conquérir fortifie les rivaux et accélère leurs ripostes. Rappeler la flotte avant l’arrivée rend la moitié du bois et des vivres.",
         break:
           "La rupture annule les routes avec cet allié et efface ton influence chez lui.",
       };
-      const id = selected;
-      controls.modal(r.lands[id].name, descriptions[key], [
+      controls.modal(r.lands[island].name, descriptions[key], [
         [
           "Confirmer",
           () => {
             ($("close") as HTMLButtonElement).click();
             alertTime = 0;
-            selected = id;
+            selected = island;
             commit();
           },
         ],
