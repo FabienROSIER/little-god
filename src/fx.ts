@@ -2,12 +2,21 @@ import * as T from "three";
 import { batch } from "./models";
 import { height, type Point } from "./world";
 import type R from "@dimforge/rapier3d-compat";
+import { impactRadius, SITE_AREA } from "./spell-area";
 const colors = [
   0xa9faff, 0xaff44a, 0xff9834, 0xffe674, 0xe6fcff, 0xff6524, 0xcdfff9,
 ];
 export function effects(scene: T.Scene, seed: number) {
   const particles = batch(scene, 850),
-    events: { q: Point; i: number; age: number; ring: T.Mesh }[] = [];
+    events: {
+      q: Point;
+      i: number;
+      age: number;
+      ring: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
+      footprint: boolean;
+      rain?: { x: number; z: number; ground: number }[];
+    }[] = [];
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let world: R.World | undefined;
   let bodies: { body: R.RigidBody; age: number }[] = [];
   const ready = import("@dimforge/rapier3d-compat").then(
@@ -24,21 +33,61 @@ export function effects(scene: T.Scene, seed: number) {
   const scars: { q: Point; life: number }[] = [];
   const flash = new T.PointLight(0xffcc88, 0, 10);
   scene.add(flash);
+  function footprint(q: Point, radius: number) {
+    const outline = new T.RingGeometry(
+      radius - 0.06,
+      radius + 0.06,
+      64,
+    ).rotateX(-Math.PI / 2);
+    const attr = outline.attributes.position;
+    for (let j = 0; j < attr.count; j++) {
+      const x = q.x + attr.getX(j),
+        z = q.z + attr.getZ(j);
+      attr.setXYZ(j, x, Math.max(0.08, height(seed, x, z)) + 0.09, z);
+    }
+    attr.needsUpdate = true;
+    outline.computeBoundingSphere();
+    return outline;
+  }
+  function release(e: (typeof events)[number]) {
+    scene.remove(e.ring);
+    e.ring.material.dispose();
+    if (e.footprint) e.ring.geometry.dispose();
+  }
   function burst(i: number, q: Point) {
     if (i === 5) {
       if (scars.length >= 4) scars.shift();
       scars.push({ q: { x: q.x, z: q.z }, life: 18 });
     }
+    const radius = impactRadius(i);
+    const isArea = radius !== undefined;
+    if (events.length >= 12) release(events.shift()!);
     const m = new T.Mesh(
-      ring,
+      isArea ? footprint(q, radius) : ring,
       new T.MeshBasicMaterial({
         color: colors[i],
         transparent: true,
         side: T.DoubleSide,
+        depthWrite: false,
       }),
     );
     scene.add(m);
-    events.push({ i, q: { x: q.x, z: q.z }, age: 0, ring: m });
+    events.push({
+      i,
+      q: { x: q.x, z: q.z },
+      age: 0,
+      ring: m,
+      footprint: isArea,
+      rain:
+        i === 0
+          ? Array.from({ length: 145 }, (_, k) => {
+              const r = Math.sqrt((k + 0.5) / 145) * SITE_AREA;
+              const x = q.x + Math.cos(k * 2.4) * r;
+              const z = q.z + Math.sin(k * 2.4) * r;
+              return { x, z, ground: Math.max(0.08, height(seed, x, z)) };
+            })
+          : undefined,
+    });
     if ([4, 5, 6].includes(i))
       ready.then((r) => {
         if (!world) return;
@@ -136,17 +185,20 @@ export function effects(scene: T.Scene, seed: number) {
         a = (e.age += dt),
         y = height(seed, x, z) + 0.16;
       if (a > 2.5) {
-        scene.remove(e.ring);
-        (e.ring.material as T.Material).dispose();
+        release(e);
         events.splice(j, 1);
         continue;
       }
-      e.ring.position.set(x, y, z);
-      e.ring.scale.setScalar(Math.min(4, a * (i === 5 ? 8 : 3)));
-      (e.ring.material as T.Material).opacity = Math.max(0, 1 - a * 0.57);
-      if (i === 4 || i === 5) {
+      if (!e.footprint) {
+        e.ring.position.set(x, y, z);
+        e.ring.scale.setScalar(Math.min(4, a * 3));
+      }
+      e.ring.material.opacity = e.footprint
+        ? Math.min(0.9, Math.max(0, (1.45 - a) * 0.98))
+        : Math.max(0, 1 - a * 0.57);
+      if ((i === 4 || i === 5) && !reduced.matches) {
         flash.position.set(x, y + 2, z);
-        flash.intensity = 120 * Math.max(0, (i === 5 ? 1 : 0.5) - a);
+        flash.intensity = 72 * Math.max(0, (i === 5 ? 1 : 0.5) - a);
       }
       if (i === 0)
         for (let k = -2; k < 3; k++)
@@ -196,18 +248,22 @@ export function effects(scene: T.Scene, seed: number) {
             0.39,
             0.17,
           );
-      for (let k = 0; k < (i === 0 ? 145 : 54); k++) {
-        const u = (k * 0.373 + a * 0.92) % 1,
-          r = (k % 13) / 5,
-          angle = k * 2.4 + (i === 6 ? a * 5 : 0);
+      for (let k = 0; k < (e.rain?.length ?? 54); k++) {
+        const u = (k * 0.373 + a * 0.92) % 1;
+        const r = (k % 13) / 5;
+        const angle = k * 2.4 + (i === 6 ? a * 5 : 0);
+        const drop = e.rain?.[k];
+        const px = drop?.x ?? x + Math.cos(angle) * r;
+        const pz = drop?.z ?? z + Math.sin(angle) * r;
+        const ground = drop?.ground ?? y;
         particles.put(
           "light",
           colors[i],
-          x + Math.cos(angle) * r,
-          y + (i === 0 ? (1 - u) * 5 : u * 2.7),
-          z + Math.sin(angle) * r,
-          i === 0 ? 0.025 : 0.095,
-          i === 0 ? 0.49 : 0.15,
+          px,
+          ground + (i === 0 ? (1 - u) * 4.8 + 0.22 : u * 2.7),
+          pz,
+          i === 0 ? 0.032 : 0.095,
+          i === 0 ? 0.36 : 0.15,
           0.056,
         );
       }
@@ -215,10 +271,7 @@ export function effects(scene: T.Scene, seed: number) {
     particles.flush();
   }
   function clear() {
-    for (const { ring } of events) {
-      scene.remove(ring);
-      (ring.material as T.Material).dispose();
-    }
+    for (const event of events) release(event);
     events.length = 0;
     scars.length = 0;
     for (const { body } of bodies) world?.removeRigidBody(body);

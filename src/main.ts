@@ -416,15 +416,26 @@ const guide = [
   "Détruit les bâtiments et les réserves",
   "Accélère le transport et déplace le feu",
 ];
+const shortPowers = [
+  "Pluie",
+  "Plantes",
+  "Vivres",
+  "Bénir",
+  "Foudre",
+  "Météore",
+  "Vent",
+];
 const buttons = powers.map((name, i) => {
   const b = document.createElement("button");
   b.setAttribute("aria-label", name);
   b.innerHTML =
     '<svg viewBox="0 0 24 24"><path d="' +
     paths[i] +
-    '"/></svg>' +
+    '"/></svg><span class="power-name">' +
     name +
-    "<small></small>";
+    '</span><span class="power-short" aria-hidden="true">' +
+    shortPowers[i] +
+    "</span><small></small>";
   b.onclick = () => {
     if (s.glory < unlock[i] || s.energy < costs[i]) power = -1;
     if (s.glory < unlock[i]) say(name + " · " + unlock[i] + " ferveur requise");

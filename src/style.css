@@ -490,3 +490,71 @@ nav button.active {
     min-height: 44px;
   }
 }
+
+/* Ink-blue frame, like the edge of a painted diorama. */
+#main {
+  --panel: linear-gradient(160deg, #1d394af5, #122634f7);
+}
+#main nav {
+  background: linear-gradient(160deg, #203b4bf5, #102634fa);
+  border-color: #dbb97794;
+  box-shadow:
+    0 3px 0 #111e2aaa,
+    0 6px 16px #041e2a63;
+}
+#main :is(button, nav) :is(.power-name, .power-short) {
+  letter-spacing: 0.01em;
+}
+#main button:focus-visible {
+  outline: 2px solid #fff3c4;
+  outline-offset: 2px;
+}
+.power-short {
+  display: none;
+}
+@media (max-width: 550px) {
+  .power-name {
+    display: none;
+  }
+  .power-short {
+    display: block;
+    font-size: 10px;
+    line-height: 1.15;
+  }
+  #main nav button {
+    width: 13.6vw;
+    min-width: 44px;
+    padding-inline: 1px;
+  }
+  #main nav small {
+    margin-top: 1px;
+  }
+}
+@media (min-width: 551px) and (max-height: 520px) {
+  #main footer {
+    display: grid;
+    grid-template-columns: minmax(0, auto) 110px;
+    justify-content: center;
+    align-items: center;
+    gap: 4px 8px;
+    padding-inline: max(
+      8px,
+      env(safe-area-inset-left),
+      env(safe-area-inset-right)
+    );
+  }
+  #main footer nav {
+    grid-column: 1 / -1;
+  }
+  #main footer #hint {
+    justify-self: end;
+    min-height: 26px;
+    width: auto;
+    max-width: min(390px, calc(100vw - 144px));
+    padding: 4px 10px;
+  }
+  #main footer #energy {
+    margin: 0;
+    width: 100%;
+  }
+}

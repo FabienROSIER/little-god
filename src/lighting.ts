@@ -10,17 +10,20 @@ export function lightCycle(
   hemi: T.HemisphereLight,
   day: number,
 ) {
-  sun.intensity = 0.47 + day * 1.72;
-  hemi.intensity = 0.98 + day * 0.65;
-  hemi.color.setRGB(0.32 + 0.68 * day, 0.46 + 0.5 * day, 1);
+  // Overhead light keeps the roofs warm; the sea colours the shaded faces.
+  // Reuse the two lights on both scales rather than adding post-processing.
+  const dusk = Math.sin(day * Math.PI);
+  sun.intensity = 0.48 + day * 1.78;
+  hemi.intensity = 1.02 + day * 0.46;
+  hemi.color.setRGB(0.34 + 0.57 * day, 0.47 + 0.46 * day, 1);
   hemi.groundColor.setRGB(
-    0.15 + 0.81 * day,
-    0.17 + 0.29 * day,
-    0.53 - 0.29 * day,
+    0.15 + 0.43 * day,
+    0.18 + 0.43 * day,
+    0.47 + 0.14 * day,
   );
   sun.color.setRGB(
-    0.47 + 0.53 * day,
-    0.49 + 0.42 * day,
-    0.98 - 0.53 * Math.sin(day * 3.14) - 0.26 * day,
+    0.47 + 0.53 * day + 0.1 * dusk * (1 - day),
+    0.52 + 0.42 * day - 0.09 * dusk,
+    0.96 - 0.39 * dusk - 0.23 * day,
   );
 }
