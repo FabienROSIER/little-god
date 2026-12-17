@@ -938,11 +938,13 @@ function hud() {
   const journalLabel = wish
     ? wish.pending
       ? wish.message
-      : "✦ " +
-        wish.message +
-        " · " +
-        powers[wish.i] +
-        (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
+      : wish.i === 1
+        ? "✦ Faire pousser des arbres · " + shortPowers[wish.i]
+        : "✦ " +
+          wish.message +
+          " · " +
+          powers[wish.i] +
+          (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
     : "Chroniques";
   if (journal.textContent !== journalLabel) journal.textContent = journalLabel;
   journal.title = wish?.pending
