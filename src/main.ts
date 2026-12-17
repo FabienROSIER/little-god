@@ -46,7 +46,7 @@ function say(text: string) {
 function persist() {
   if (!title && !save(s)) say("Sauvegarde locale indisponible");
 }
-function tap(q: Point, pick?: Person | Site) {
+function tap(q: Point, pick?: Person | Site, inspectOnly?: Site) {
   if (!title && el("main").hidden) {
     el("main").hidden = false;
     return;
@@ -94,6 +94,7 @@ function tap(q: Point, pick?: Person | Site) {
   } else {
     focus =
       pick ??
+      inspectOnly ??
       [...s.people, ...s.sites.filter((v) => v.stock >= 0)]
         .filter((v) => dist(q, v) < ("name" in v ? 0.94 : 1.55))
         .sort((a, b) => dist(a, q) - dist(b, q))[0];
