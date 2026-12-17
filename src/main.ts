@@ -2,7 +2,6 @@ import { navigation } from "./atlas";
 import { advance } from "./realm";
 
 import { arena } from "./arena";
-import "./style.css";
 import {
   create,
   cast,
@@ -213,41 +212,151 @@ el("#home").onclick = () => {
   game.toggle();
   hud();
 };
+function winterAction(): [string, () => void] {
+  return [
+    "Voir Le Grand Hiver",
+    () => {
+      dialog.close();
+      trials.previewWinter();
+    },
+  ];
+}
 el("#journal").onclick = () => {
   const wish = request(s);
+  const relief = wish?.i === 0;
+  const dawns = trials.dawns();
+  const actions: [string, () => void][] = [];
+  if (wish)
+    actions.push([
+      "Choisir · " + powers[wish.i],
+      () => {
+        dialog.close();
+        power = -1;
+        buttons[wish.i].click();
+      },
+    ]);
+  if (dawns)
+    actions.push([
+      "Utiliser une Aube (" + dawns + ")",
+      () => {
+        dialog.close();
+        trials.applyDawn();
+      },
+    ]);
+  if (relief) actions.push(winterAction());
   modal(
     "Chroniques",
-    (wish
-      ? "Prière · " +
-        wish.message +
-        ((s.answeredAt ?? -150) + 150 <= s.t ? " (+8 ferveur)" : "") +
-        "\n\n"
-      : "") + s.log.join("\n"),
-    wish
-      ? [
-          [
-            "Choisir · " + powers[wish.i],
-            () => {
-              dialog.close();
-              power = -1;
-              buttons[wish.i].click();
-            },
-          ],
-        ]
-      : [],
+    [
+      wish &&
+        "Prière · " +
+          wish.message +
+          " · " +
+          powers[wish.i] +
+          ((s.answeredAt ?? -150) + 150 <= s.t ? " (+8 ferveur)" : ""),
+      dawns
+        ? "Aube · Éteint les feux, lève la sécheresse et ravitaille le village."
+        : relief
+          ? "La pluie répond à la prière. En option, remportez une Aube au Grand Hiver pour secourir le village."
+          : "",
+      s.log.join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    actions,
   );
 };
-el("#village").onclick = () =>
+const completedHomes = () =>
+  s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length;
+function openVillage() {
+  const builder = s.sites.find(
+    (b) => ["Maison", "Champ", "Sanctuaire"].includes(b.kind) && b.built < 1,
+  );
+  const missing = [
+    s.wood < 9 ? 9 - s.wood + " bois" : "",
+    s.stone < 4 ? 4 - s.stone + " pierres" : "",
+  ].filter(Boolean);
+  const wait = missing.length
+    ? "Manque pour un chantier : " +
+      missing.join(" et ") +
+      ". La végétation fait pousser des arbres ; les habitants récoltent les pierres."
+    : "Un chantier démarre quand les ressources et les besoins du village le permettent.";
+  const wish = request(s);
+  const actions: [string, () => void][] = [];
+  if (wish)
+    actions.push([
+      "Choisir · " + powers[wish.i],
+      () => {
+        dialog.close();
+        power = -1;
+        buttons[wish.i].click();
+      },
+    ]);
+  if (s.tutorial < 3)
+    actions.push([
+      "Masquer les conseils",
+      () => {
+        s.tutorial = 3;
+        dialog.close();
+        persist();
+        hud();
+      },
+    ]);
+  actions.push(winterAction());
   modal(
     levels[s.level - 1],
-    `Jour ${1 + Math.floor(s.t / 3600)} · Île ${s.seed}
-${s.people.length} habitants · ${s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length} maisons
-Vivres ${s.food} · Bois ${s.wood} · Pierre ${s.stone}
-Croyance ${Math.round(belief(s))} % · Ferveur ${Math.floor(s.glory)}
-Prières exaucées · ${s.favors ?? 0}
-${(s.recovery ?? 0) > s.t ? "Naissances suspendues · " + Math.ceil((s.recovery! - s.t) / 10) + " s" : s.dry ? "La sécheresse suspend les naissances." : "9 bois et 4 pierres par chantier."} Chaque maison améliorée accueille davantage de familles.
-${s.level < 5 ? "Objectif · " + (2 + s.level) + " maisons pour atteindre " + levels[s.level] : "Votre cité sacrée rayonne !"}`,
+    [
+      s.level < 5
+        ? "Objectif · " +
+          levels[s.level] +
+          " — Maisons achevées : " +
+          completedHomes() +
+          " / " +
+          (2 + s.level)
+        : "Objectif · Cité sacrée atteinte. Ouvre l’archipel pour développer ton royaume.",
+      s.level < 3 ? "Le port s’ouvre avec quatre maisons." : "",
+      "Les habitants construisent seuls. Aide-les avec tes pouvoirs.",
+      builder
+        ? builder.kind +
+          " en chantier · " +
+          Math.floor(builder.built * 100) +
+          " %"
+        : wait,
+      wish ? "Prière · " + wish.message : "",
+      "Jour " +
+        (1 + Math.floor(s.t / 3600)) +
+        " · Île " +
+        s.seed +
+        " · " +
+        s.people.length +
+        " habitants · " +
+        (s.favors ?? 0) +
+        " prières exaucées\n" +
+        "Vivres " +
+        s.food +
+        " · Bois " +
+        s.wood +
+        " · Pierre " +
+        s.stone +
+        "\n" +
+        "Croyance " +
+        Math.round(belief(s)) +
+        " % · Ferveur " +
+        Math.floor(s.glory),
+      (s.recovery ?? 0) > s.t
+        ? "Naissances suspendues · " +
+          Math.ceil((s.recovery! - s.t) / 10) +
+          " s"
+        : s.dry
+          ? "La sécheresse suspend les naissances."
+          : "",
+      "Épreuve facultative · Le Grand Hiver permet de gagner une Aube, à utiliser dans les Chroniques.",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    actions,
   );
+}
+el("#village").onclick = openVillage;
 el("#pause").onclick = () => {
   pause = !pause;
   for (const id of ["#pause", "#seaPause"]) {
@@ -341,7 +450,7 @@ hint.onclick = () => {
     populate(s, 8);
     s.food += 25;
   } else if (power >= 0) power = -1;
-  else s.tutorial = 3;
+  else if (performance.now() >= until) return openVillage();
   until = 0;
   hud();
 };
@@ -384,7 +493,15 @@ function hud() {
     close ? "Voir le village" : "Recentrer",
   );
 
-  el("#village").textContent = "✦ " + levels[s.level - 1] + " " + s.level;
+  const village = el("#village");
+  village.textContent =
+    s.level < 5
+      ? completedHomes() + "/" + (s.level + 2) + " maisons"
+      : "✦ " + levels[s.level - 1] + " " + s.level;
+  village.setAttribute(
+    "aria-label",
+    "Village · niveau " + s.level + " · " + village.textContent,
+  );
   const values = [
     s.people.length,
     s.food,
@@ -403,8 +520,11 @@ function hud() {
   journal.textContent = wish
     ? "✦ " +
       wish.message +
+      " · " +
+      powers[wish.i] +
       (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
-    : s.log[0];
+    : "Chroniques";
+  journal.title = wish ? "Prière en cours" : "Chroniques · " + s.log[0];
   if (focus && ("name" in focus ? !s.people.includes(focus) : focus.stock < 0))
     focus = undefined;
   game.highlight(focus ?? wish?.target);
@@ -419,16 +539,22 @@ function hud() {
         ? message
         : power >= 0
           ? powers[power] + " · " + guide[power] + "  ×"
-          : s.t > 350
-            ? ""
-            : ([
-                "Choisissez un pouvoir puis touchez l’île  ×",
-                "Touchez un habitant ou une maison  ×",
-                "Aidez le village à bâtir trois maisons  ×",
-              ][s.tutorial] ?? "");
+          : ([
+              "Pouvoir : choisis une icône, puis touche l’île · Aide",
+              "Touche un habitant ou une maison · Aide",
+            ][s.tutorial] ??
+            (s.level < 5
+              ? completedHomes() +
+                "/" +
+                (s.level + 2) +
+                " maisons · " +
+                levels[s.level] +
+                " ›"
+              : "Cité sacrée · Suite dans l’archipel ›"));
   buttons.forEach((b, i) => {
     const locked = s.glory < unlock[i];
     b.className = locked ? "locked" : power === i ? "active" : "";
+    b.setAttribute("aria-pressed", String(power === i));
     b.classList.toggle("wanted", wish?.i === i && power < 0);
     b.classList.toggle("empty", !locked && s.energy < costs[i]);
     b.querySelector("small")!.textContent = locked

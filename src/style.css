@@ -475,3 +475,18 @@ nav button.active {
   font: 11px monospace;
   pointer-events: none;
 }
+
+#startup-error {
+  max-width: min(440px, 88vw);
+  margin: 0.6em auto;
+  font:
+    14px/1.35 system-ui,
+    sans-serif;
+  letter-spacing: normal;
+}
+@media (max-width: 550px) {
+  #main header :is(#pause, #speed, #options) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
