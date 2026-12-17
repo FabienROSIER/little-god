@@ -4,7 +4,14 @@ import {
   winterAction,
   winterTick,
   winterScore,
+  winterRecord,
+  nextRefugeArrival,
+  refugeConvoy,
+  refugeRules,
+  REFUGE_TARGET,
+  REFUGE_WOOD,
   type Winter,
+  type WinterScenario,
 } from "./winter";
 import "./arena.css";
 import {
@@ -27,6 +34,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const colors = ["#73e1ff", "#89ffc2", "#f4acff", "#ffbf71"];
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const today = () => Math.floor(Date.now() / 86400000);
+const convoyRoad = { x: 2.8, z: 7.6 };
 type Profile = {
   record: number;
   hard: number;
@@ -36,6 +44,7 @@ type Profile = {
   dawns: number;
   medals: number;
   winter: number;
+  refuge: number;
 };
 const key = "little-god-trials-v1";
 function read(): Profile {
@@ -48,6 +57,7 @@ function read(): Profile {
     dawns: 0,
     medals: 0,
     winter: 0,
+    refuge: 0,
   };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "{}");
@@ -200,7 +210,23 @@ export function arena(
         "\n\nTu joues sur une copie de ton village : ses réserves de bois t’aident au départ. En cas de victoire, garde une Aube pour secourir ton vrai village (3 en réserve maximum).",
       [
         ["Entrer dans l’hiver", () => beginWinter(randomSeed())],
+        [
+          "Refuge du col · " + profile.refuge + " pts",
+          () => previewRefuge(() => previewWinter(back, backLabel)),
+        ],
         [backLabel, back],
+      ],
+    );
+  }
+  function previewRefuge(back: () => void) {
+    menu(
+      "SURVIE ET RAVITAILLEMENT · 90 SECONDES",
+      "Le Refuge du col",
+      refugeRules +
+        "\n\nL’épreuve utilise une copie de ton village. Les livraisons ne touchent pas ton stock réel. Une victoire rapporte une Aube, dans la limite de 3.",
+      [
+        ["Entrer au refuge", () => beginWinter(randomSeed(), "refuge")],
+        ["Retour au Grand Hiver", back],
       ],
     );
   }
@@ -270,15 +296,26 @@ export function arena(
   }
   function pause() {
     if (frost && frost.phase === "play" && panel.hidden) {
-      menu("LE GRAND HIVER", "Temps suspendu", winterRules, [
+      menu(
+        frost.refuge ? "LE REFUGE DU COL" : "LE GRAND HIVER",
+        "Temps suspendu",
+        frost.refuge
+          ? frost.refuge.length +
+              "/" +
+              REFUGE_TARGET +
+              " livraisons. " +
+              refugeRules
+          : winterRules,
         [
-          "Reprendre",
-          () => {
-            panel.hidden = true;
-          },
+          [
+            "Reprendre",
+            () => {
+              panel.hidden = true;
+            },
+          ],
+          ["Quitter ce défi", lobby],
         ],
-        ["Quitter ce défi", lobby],
-      ]);
+      );
       return;
     }
     if (!run || run.phase !== "play" || !panel.hidden) return;
@@ -488,19 +525,24 @@ export function arena(
   function resetWinter() {
     frost = undefined;
     $("arena").classList.remove("frost");
+    $("arena").setAttribute("aria-label", "La Nuit des failles");
     spells.forEach((b, n) => {
       b.querySelector("span")!.textContent = powers[[...counters, 5][n]];
       b.setAttribute("aria-label", b.querySelector("span")!.textContent!);
     });
   }
-  function beginWinter(seed: number) {
-    frost = winter(s, seed);
+  function beginWinter(seed: number, scenario: WinterScenario = "classic") {
+    frost = winter(s, seed, scenario);
     clearMarkers();
     game.fx.clear();
     acc = 0;
     until = 0;
     panel.hidden = true;
     $("arena").classList.add("frost");
+    $("arena").setAttribute(
+      "aria-label",
+      frost.refuge ? "Le Refuge du col" : "Le Grand Hiver",
+    );
     ["Attiser", "Pare-feu"].forEach((name, n) => {
       const b = spells[n];
       b.setAttribute("aria-label", name);
@@ -525,14 +567,21 @@ export function arena(
     } else {
       tone(action === "feed" ? 235 : 680);
       if (action === "snow" && target) game.fx.burst(0, target);
-      until = 0;
+      if (action === "deliver")
+        feedbackFor("Convoi ravitaillé · −" + REFUGE_WOOD + " bois");
+      else until = 0;
     }
     frostHud(frost);
   }
   function frostHud(w: Winter) {
+    const convoy = refugeConvoy(w);
+    const next = w.refuge && nextRefugeArrival(w);
     $("wave").textContent = Math.ceil((900 - w.t) / 10) + " s";
     $("hearts").textContent = "♥".repeat(w.hearts);
-    $("score").textContent = w.wood + " bois";
+    $("score").textContent =
+      w.wood +
+      " bois" +
+      (w.refuge ? " · Refuge " + w.refuge.length + "/" + REFUGE_TARGET : "");
     $("mana").textContent = "Chaleur · " + Math.ceil(w.heat) + " %";
     $("mana").style.setProperty("--charge", w.heat + "%");
     $("advice").textContent = w.fire
@@ -541,14 +590,24 @@ export function arena(
         ? feedback
         : w.heat < 30
           ? "Vite, attise le foyer !"
-          : w.guard
-            ? "Pare-feu prêt · Coupe du bois (+9)"
-            : w.t > 600
-              ? "Blizzard · Garde le foyer allumé"
-              : "Touche un arbre marqué · +9 bois, −5 chaleur";
+          : convoy
+            ? "Convoi · " +
+              REFUGE_WOOD +
+              " bois · départ dans " +
+              Math.ceil((convoy.departure - w.t) / 10) +
+              " s"
+            : w.refuge && w.refuge.length >= REFUGE_TARGET
+              ? "Refuge ravitaillé · Tiens jusqu’au dégel"
+              : next !== undefined && next - w.t <= 80
+                ? "Prochain convoi dans " + Math.ceil((next - w.t) / 10) + " s"
+                : w.guard
+                  ? "Pare-feu prêt · Coupe du bois (+9)"
+                  : w.t > 600
+                    ? "Blizzard · Garde le foyer allumé"
+                    : "Touche un arbre marqué · +9 bois, −5 chaleur";
     spells[0].className = w.wood < 12 ? "spent" : "";
     spells[1].className = w.guard ? "picked" : w.wood < 9 ? "spent" : "";
-    for (const [id, target] of [w.tree, w.fire].entries()) {
+    for (const [id, target] of [w.tree, w.fire, convoy].entries()) {
       let b = markers.get(id);
       if (!target) {
         b?.remove();
@@ -557,15 +616,31 @@ export function arena(
       }
       if (!b) {
         b = document.createElement("button");
-        b.className = id ? "fire urgent" : "wood";
-        b.textContent = id ? "♨" : "+9";
-        b.setAttribute("aria-label", id ? "Éteindre" : "Couper");
-        b.style.setProperty("--ink", id ? "#ff8853" : "#abe979");
-        b.onclick = () => stoke(id ? "snow" : "chop");
+        b.className = id === 2 ? "refuge-convoy" : id ? "fire urgent" : "wood";
+        b.textContent = id === 2 ? "−" + REFUGE_WOOD : id ? "♨" : "+9";
+        b.setAttribute(
+          "aria-label",
+          id === 2
+            ? "Livrer " + REFUGE_WOOD + " bois au refuge"
+            : id
+              ? "Éteindre"
+              : "Couper",
+        );
+        b.style.setProperty(
+          "--ink",
+          id === 2 ? "#ffd965" : id ? "#ff8853" : "#abe979",
+        );
+        b.onclick = () => stoke(id === 2 ? "deliver" : id ? "snow" : "chop");
         markers.set(id, b);
         $("rifts").append(b);
       }
-      b.style.setProperty("--life", (id ? target.fire / 94 : 1) * 360 + "deg");
+      const life =
+        id === 2 && convoy
+          ? (convoy.departure - w.t) / 130
+          : id === 1 && w.fire
+            ? w.fire.fire / 94
+            : 1;
+      b.style.setProperty("--life", life * 360 + "deg");
     }
   }
   function frostFrame(w: Winter, dt: number, stopped: boolean) {
@@ -586,19 +661,29 @@ export function arena(
             profile.dawns = Math.min(3, profile.dawns + 1);
           }
           const score = winterScore(w);
-          profile.winter = Math.max(profile.winter, score);
+          const category = w.refuge ? "refuge" : "winter";
+          profile[category] = winterRecord(w, profile[category]);
           const stored = write(profile);
           menu(
-            "RECORD · " + profile.winter,
+            w.refuge && !profile.refuge
+              ? "RECORD À VALIDER EN GAGNANT"
+              : "RECORD · " + profile[category],
             win
-              ? "Le dégel"
-              : w.hearts
-                ? "Le foyer s’est éteint"
-                : "Le feu a gagné",
+              ? w.refuge
+                ? "Le refuge tiendra"
+                : "Le dégel"
+              : !w.hearts
+                ? "Le feu a gagné"
+                : !w.heat
+                  ? "Le foyer s’est éteint"
+                  : "Le refuge manque de bois",
             score +
-              " points · " +
+              (w.refuge && !win ? " points · hors record · " : " points · ") +
               w.saved +
               " incendies évités" +
+              (w.refuge
+                ? " · " + w.refuge.length + "/" + REFUGE_TARGET + " livraisons"
+                : "") +
               (earnedDawn && stored
                 ? " · Aube gagnée : à utiliser dans les Chroniques du village"
                 : win && stored
@@ -606,7 +691,10 @@ export function arena(
                   : "") +
               (stored ? "" : " · Stockage indisponible"),
             [
-              ["Rejouer cet hiver", () => beginWinter(w.seed)],
+              [
+                w.refuge ? "Rejouer le même refuge" : "Rejouer cet hiver",
+                () => beginWinter(w.seed, w.refuge ? "refuge" : "classic"),
+              ],
               ["Autres défis et récompenses", lobby],
               ["Retour à l’île", leave],
             ],
@@ -616,7 +704,7 @@ export function arena(
     }
     game.render(dt, false, stopped, false, undefined, w.world, true);
     for (const [id, b] of markers) {
-      const site = id ? w.fire : w.tree;
+      const site = id === 2 ? convoyRoad : id ? w.fire : w.tree;
       if (!site) continue;
       const [x, y] = game.project(site);
       b.style.left = Math.max(26, Math.min(innerWidth - 26, x)) + "px";

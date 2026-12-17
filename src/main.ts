@@ -316,7 +316,7 @@ el("#journal").onclick = () => {
   const relief = wish?.i === 0;
   const dawns = trials.dawns();
   const actions: [string, () => void][] = [];
-  if (wish)
+  if (wish && !wish.pending)
     actions.push([
       "Choisir · " + powers[wish.i],
       () => {
@@ -338,11 +338,17 @@ el("#journal").onclick = () => {
     "Chroniques",
     [
       wish &&
-        "Prière · " +
-          wish.message +
-          " · " +
-          powers[wish.i] +
-          ((s.answeredAt ?? -150) + 150 <= s.t ? " (+8 ferveur)" : ""),
+        (wish.pending
+          ? "Prière · Bois planté. Attends le premier dépôt de bois au village pour gagner 8 points de ferveur."
+          : "Prière · " +
+            wish.message +
+            " · " +
+            powers[wish.i] +
+            (wish.i === 1
+              ? " (récompense à la livraison)"
+              : (s.answeredAt ?? -150) + 150 <= s.t
+                ? " (+8 ferveur)"
+                : "")),
       dawns
         ? "Aube · Éteint les feux, lève la sécheresse et ravitaille le village."
         : relief
@@ -372,7 +378,7 @@ function openVillage() {
     : "Un chantier démarre quand les ressources et les besoins du village le permettent.";
   const wish = request(s);
   const actions: [string, () => void][] = [];
-  if (wish)
+  if (wish && !wish.pending)
     actions.push([
       "Choisir · " + powers[wish.i],
       () => {
@@ -800,7 +806,8 @@ function openResource(index: number) {
         ? " Les grands miracles de l’archipel dépensent aussi de la ferveur."
         : "");
     const wish = request(s);
-    if (wish) castShortcut("Préparer le pouvoir de la prière", wish.i);
+    if (wish && !wish.pending)
+      castShortcut("Préparer le pouvoir de la prière", wish.i);
   }
   modal(labels[index], detail, actions);
 }
@@ -881,16 +888,23 @@ function hud() {
   });
   const wish = request(s);
   const journal = el("#journal");
-  journal.classList.toggle("wish", !!wish);
+  journal.classList.toggle("wish", !!wish && !wish.pending);
   const countdown = wish?.target?.fire ?? s.dry;
-  journal.textContent = wish
-    ? "✦ " +
-      wish.message +
-      " · " +
-      powers[wish.i] +
-      (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
+  const journalLabel = wish
+    ? wish.pending
+      ? wish.message
+      : "✦ " +
+        wish.message +
+        " · " +
+        powers[wish.i] +
+        (countdown ? " · " + Math.ceil(countdown / 10) + " s" : "")
     : "Chroniques";
-  journal.title = wish ? "Prière en cours" : "Chroniques · " + s.log[0];
+  if (journal.textContent !== journalLabel) journal.textContent = journalLabel;
+  journal.title = wish?.pending
+    ? "Prière · Attends le premier dépôt de bois"
+    : wish
+      ? "Prière en cours"
+      : "Chroniques · " + s.log[0];
   if (focus && ("name" in focus ? !s.people.includes(focus) : focus.stock < 0))
     focus = undefined;
   game.highlight(focus ?? wish?.target);
@@ -921,7 +935,7 @@ function hud() {
     const locked = s.glory < unlock[i];
     b.className = locked ? "locked" : power === i ? "active" : "";
     b.setAttribute("aria-pressed", String(power === i));
-    b.classList.toggle("wanted", wish?.i === i && power < 0);
+    b.classList.toggle("wanted", wish?.i === i && !wish.pending && power < 0);
     b.classList.toggle("empty", !locked && s.energy < costs[i]);
     b.querySelector("small")!.textContent = locked
       ? "✦ " + unlock[i]

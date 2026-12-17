@@ -3,11 +3,10 @@ import { batch } from "./models";
 import { height, type Point } from "./world";
 import type { State } from "./sim";
 import { deliveryMotion, parcelPose } from "./delivery-motion";
+import { WIND_CUE_LIFE, windStrokes } from "./wind-motion";
 import type R from "@dimforge/rapier3d-compat";
 import { impactRadius, SITE_AREA } from "./spell-area";
-const colors = [
-  0xa9faff, 0xaff44a, 0xff9834, 0xffe674, 0xe6fcff, 0xff6524, 0xcdfff9,
-];
+const colors = [0xa9faff, 0xaff44a, 0xff9834, 0xffe674, 0xe6fcff, 0xff6524];
 export function effects(scene: T.Scene, seed: number) {
   const particles = batch(scene, 850),
     events: {
@@ -18,6 +17,7 @@ export function effects(scene: T.Scene, seed: number) {
       footprint: boolean;
       rain?: { x: number; z: number; ground: number }[];
     }[] = [];
+  const gusts: { q: Point; age: number }[] = [];
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let world: R.World | undefined;
   let bodies: { body: R.RigidBody; age: number }[] = [];
@@ -57,6 +57,17 @@ export function effects(scene: T.Scene, seed: number) {
     if (e.footprint) e.ring.geometry.dispose();
   }
   function burst(i: number, q: Point) {
+    if (i === 6) {
+      if (gusts.length >= 3) gusts.shift();
+      gusts.push({ q: { x: q.x, z: q.z }, age: 0 });
+      if (!reduced.matches)
+        for (const { body } of bodies) {
+          const p = body.translation();
+          if (Math.hypot(p.x - q.x, p.z - q.z) < 5)
+            body.setLinvel({ x: 6, y: 3, z: 0 }, true);
+        }
+      return;
+    }
     if (i === 5) {
       if (scars.length >= 4) scars.shift();
       scars.push({ q: { x: q.x, z: q.z }, life: 18 });
@@ -90,16 +101,9 @@ export function effects(scene: T.Scene, seed: number) {
             })
           : undefined,
     });
-    if ([4, 5, 6].includes(i))
+    if (i === 4 || i === 5)
       ready.then((r) => {
         if (!world) return;
-        for (const { body } of bodies)
-          if (
-            i === 6 &&
-            Math.hypot(body.translation().x - q.x, body.translation().z - q.z) <
-              5
-          )
-            body.setLinvel({ x: 6, y: 3, z: 0 }, true);
         for (let j = 0; j < (i === 5 ? 28 : 10) && bodies.length < 64; j++) {
           const body = world.createRigidBody(
             r.RigidBodyDesc.dynamic()
@@ -109,7 +113,7 @@ export function effects(scene: T.Scene, seed: number) {
                 q.z + Math.sin(j),
               )
               .setLinvel(
-                i === 6 ? 5 : Math.cos(j) * 4,
+                Math.cos(j) * 4,
                 3 + Math.random() * 6,
                 Math.sin(j) * 4,
               ),
@@ -126,6 +130,55 @@ export function effects(scene: T.Scene, seed: number) {
   let remainder = 0;
   function draw(dt: number, village?: State, worldPerPixel = 0) {
     particles.reset();
+    for (let i = gusts.length - 1; i >= 0; i--) {
+      const gust = gusts[i];
+      if ((gust.age += dt) >= WIND_CUE_LIFE) {
+        gusts.splice(i, 1);
+        continue;
+      }
+      for (const { x0, z0, x1, z1, wide } of windStrokes(
+        gust.age,
+        reduced.matches,
+      )) {
+        if (wide < 0.005) continue;
+        const x = gust.q.x + (x0 + x1) / 2,
+          z = gust.q.z + (z0 + z1) / 2;
+        const h0 = Math.max(0.08, height(seed, gust.q.x + x0, gust.q.z + z0)),
+          h1 = Math.max(0.08, height(seed, gust.q.x + x1, gust.q.z + z1)),
+          ground = Math.max(0.08, height(seed, x, z));
+        const w = Math.min(0.15, Math.max(wide, worldPerPixel * 1.35));
+        const y = Math.max(ground, (h0 + h1) / 2) + 0.26,
+          d = Math.hypot(x1 - x0, z1 - z0),
+          rise = h1 - h0,
+          yaw = Math.atan2(z0 - z1, x1 - x0),
+          slope = Math.atan2(rise, d);
+        const length = Math.hypot(d, rise);
+        particles.put(
+          "tile",
+          0x397e78,
+          x,
+          y,
+          z,
+          length,
+          0.045,
+          w * 1.85,
+          yaw,
+          slope,
+        );
+        particles.put(
+          "tile",
+          0xe2ffed,
+          x,
+          y + 0.032,
+          z,
+          length * 0.96,
+          0.031,
+          w,
+          yaw,
+          slope,
+        );
+      }
+    }
     // At most twelve instances, all sharing the same existing low-poly shape.
     // No extra draw per villager, label, texture or particle physics.
     for (const p of receipts.frame(village, dt)) {
@@ -333,7 +386,7 @@ export function effects(scene: T.Scene, seed: number) {
       for (let k = 0; k < (e.rain?.length ?? 54); k++) {
         const u = (k * 0.373 + a * 0.92) % 1;
         const r = (k % 13) / 5;
-        const angle = k * 2.4 + (i === 6 ? a * 5 : 0);
+        const angle = k * 2.4;
         const drop = e.rain?.[k];
         const px = drop?.x ?? x + Math.cos(angle) * r;
         const pz = drop?.z ?? z + Math.sin(angle) * r;
@@ -356,6 +409,7 @@ export function effects(scene: T.Scene, seed: number) {
     receipts.reset();
     for (const event of events) release(event);
     events.length = 0;
+    gusts.length = 0;
     scars.length = 0;
     for (const { body } of bodies) world?.removeRigidBody(body);
     bodies = [];

@@ -290,6 +290,26 @@
   #spells {
     gap: 4px;
   }
+  #card.lobby {
+    padding: 14px;
+  }
+  #card.lobby p {
+    font-size: 13px;
+    margin: 6px 0 12px;
+  }
+  #card.lobby div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #card.lobby button {
+    min-height: 44px;
+    padding: 6px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  #card.lobby button:is(:first-child, :last-child) {
+    grid-column: 1 / -1;
+  }
   #meters span {
     padding: 8px;
     font-size: 12px;
