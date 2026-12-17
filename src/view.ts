@@ -65,7 +65,23 @@ export function view(
     Math.max(l, Math.min(v, h));
   let overview = true,
     transition = false;
+  let shadowDirty = true;
+  let frozenShadow:
+    | {
+        world: State;
+        tick: number;
+        x: number;
+        z: number;
+        angle: number;
+        tilt: number;
+        size: number;
+      }
+    | undefined;
+  function invalidateShadows() {
+    shadowDirty = true;
+  }
   function resize() {
+    invalidateShadows();
     if (overview) span = Math.max(23, (21 * innerHeight) / innerWidth);
 
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
@@ -94,6 +110,11 @@ export function view(
   }
   resize();
   window.addEventListener("resize", resize);
+  document.addEventListener("visibilitychange", invalidateShadows);
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
+    "change",
+    invalidateShadows,
+  );
   let shadowTimer = 0;
   renderer.shadowMap.autoUpdate = false;
   const ray = new T.Raycaster(),
@@ -388,10 +409,31 @@ export function view(
       !title && !fixed ? world : undefined,
       size / innerHeight,
     );
-    shadowTimer -= dt;
-    if (shadowTimer <= 0) {
-      renderer.shadowMap.needsUpdate = true;
-      shadowTimer = mode === 2 ? 0 : 0.1;
+    if (paused && ui && !title && !fixed && !transition) {
+      // Paused models and effects do not advance. Zoom can still change their
+      // size, and a restored village or a modal action can change the scene.
+      if (
+        shadowDirty ||
+        frozenShadow?.world !== world ||
+        frozenShadow.tick !== world.t ||
+        frozenShadow.x !== x ||
+        frozenShadow.z !== z ||
+        frozenShadow.angle !== a ||
+        frozenShadow.tilt !== b ||
+        frozenShadow.size !== size
+      ) {
+        renderer.shadowMap.needsUpdate = true;
+        frozenShadow = { world, tick: world.t, x, z, angle: a, tilt: b, size };
+        shadowDirty = false;
+        shadowTimer = 0;
+      }
+    } else {
+      frozenShadow = undefined;
+      shadowTimer -= dt;
+      if (shadowTimer <= 0) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowTimer = mode === 2 ? 0 : 0.1;
+      }
     }
     renderer.render(scene, camera);
     if (ui && !fixed) drawTradeLabel();
@@ -405,6 +447,7 @@ export function view(
     fx,
     home,
     quality,
+    invalidateShadows,
     toggle: () => {
       angle = Math.atan2(Math.sin(angle), Math.cos(angle));
       overview = !overview;

@@ -78,6 +78,7 @@ export type State = {
   harborFirst?: true;
   recovery?: number;
   surge?: number;
+  resettlementAt?: number;
 };
 export type HarvestMaterial = "wood" | "stone";
 export const BUILD_MATERIALS = { wood: 9, stone: 4 } as const;
@@ -176,6 +177,30 @@ export function populate(s: State, n: number) {
     });
   }
 }
+export const VILLAGE_RETURN = { people: 4, food: 8, time: 120 } as const;
+
+export function startVillageReturn(s: State) {
+  if (
+    s.people.length ||
+    s.resettlementAt !== undefined ||
+    s.food < VILLAGE_RETURN.food
+  )
+    return false;
+  s.food -= VILLAGE_RETURN.food;
+  s.resettlementAt = s.t + VILLAGE_RETURN.time;
+  return true;
+}
+
+// The village clock calls this explicitly, not the cloned challenge worlds.
+export function settleVillageReturn(s: State) {
+  if (s.resettlementAt === undefined || s.t < s.resettlementAt) return false;
+  delete s.resettlementAt;
+  if (s.people.length) return false;
+  populate(s, VILLAGE_RETURN.people);
+  note(s, "Quatre arrivants au village");
+  return true;
+}
+
 export function create(seed: number): State {
   const s: State = {
     version: 1,

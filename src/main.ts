@@ -13,7 +13,9 @@ import {
   unlock,
   BLESSING_SECONDS,
   levels,
-  populate,
+  VILLAGE_RETURN,
+  startVillageReturn,
+  settleVillageReturn,
   BUILD_MATERIALS,
   activeHarvestPriority,
   prioritizeHarvest,
@@ -611,9 +613,20 @@ hint.onclick = () => {
     return;
   }
   if (!s.people.length) {
-    populate(s, 8);
-    s.food += 25;
-  } else if (power >= 0) power = -1;
+    if (s.resettlementAt !== undefined) return;
+    if (s.food < VILLAGE_RETURN.food) {
+      if (s.energy >= costs[2] && power !== 2) buttons[2].click();
+      return;
+    }
+    if (startVillageReturn(s)) {
+      power = -1;
+      until = 0;
+      persist();
+      hud();
+    }
+    return;
+  }
+  if (power >= 0) power = -1;
   else if (performance.now() >= until) {
     if (hint.hasAttribute("data-stone-shortcut")) {
       // Give the native dialog an explicit return target, including after a touch.
@@ -721,7 +734,7 @@ function openResource(index: number) {
       " places dans les maisons achevées.\n\n" +
       (people
         ? blocked
-        : "L’île est vide : utilise Repeupler l’île pour retrouver des habitants.");
+        : "L’île est vide : prépare l’accueil d’arrivants depuis le bouton du village.");
     if (s.dry && people) castShortcut("Préparer la pluie", 0);
   } else if (index === 1) {
     detail =
@@ -911,6 +924,8 @@ el("#balance").innerHTML = resources(
   [...labels.slice(0, 4), "Or", "Énergie", "Ferveur"],
 );
 function hud() {
+  // Menus can change the village without advancing its tick, including after a challenge.
+  game.invalidateShadows();
   atlas.update();
   const welcome = s.realm?.welcomeCrate;
   if (!title && !pause && !atlas.active() && welcome !== shownWelcome) {
@@ -1029,7 +1044,19 @@ function hud() {
       : undefined;
   hint.toggleAttribute("data-stone-shortcut", !!stoneHint);
   hint.textContent = !s.people.length
-    ? "Repeupler l’île"
+    ? pause
+      ? "Temps suspendu · reprendre"
+      : s.resettlementAt !== undefined
+        ? "Arrivée de 4 habitants · " +
+          Math.ceil(Math.max(0, s.resettlementAt - s.t) / 10) +
+          " s"
+        : s.food >= VILLAGE_RETURN.food
+          ? "Accueillir 4 arrivants · 8 vivres · 12 s"
+          : s.energy < costs[2]
+            ? "Nourriture · 18 énergie requise"
+            : power === 2
+              ? "Nourriture · touche la terre"
+              : "Préparer Nourriture · 8 vivres requis"
     : pause
       ? "Temps suspendu"
       : showingMessage
@@ -1136,7 +1163,12 @@ function frame(now: number) {
     acc += dt * speed;
     while (acc >= 0.1) {
       tick(s, atSea ? undefined : burst);
+      const arrived = settleVillageReturn(s);
       advance(s, onTrade);
+      if (arrived) {
+        say("Quatre arrivants au village");
+        persist();
+      }
       acc -= 0.1;
     }
     if (population < s.people.length) tone(990);
