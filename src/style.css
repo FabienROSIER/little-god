@@ -138,9 +138,24 @@ header {
   font-style: normal;
   color: var(--gold);
 }
-#village {
+#main #village {
   color: var(--gold);
   font-family: Georgia, serif;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-inline-size: 82px;
+  block-size: 44px;
+  padding-block: 4px;
+  white-space: nowrap;
+}
+#village[data-construction]::after {
+  content: "En chantier";
+  color: #ffe8ad;
+  font:
+    600 0.77em/1 system-ui,
+    sans-serif;
 }
 #journal {
   left: max(12px, env(safe-area-inset-left));

@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { create } from "../src/sim.ts";
+import { advance, order, realm } from "../src/realm.ts";
+import {
+  playerCrossing,
+  voyageSeconds,
+  voyageDashes,
+  publicRealmEntry,
+} from "../src/voyage-guide.ts";
+
+const city = () => {
+  const town = create(1);
+  town.level = 3;
+  town.wood = 55;
+  town.food = 180;
+  const r = realm(town);
+  const target = r.lands
+    .filter((l) => !l.known)
+    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
+  return { town, r, target };
+};
+test("La première traversée annonce le délai réel et garde le nom caché jusqu’à destination", () => {
+  const { town, r, target } = city();
+  const depart = order(town, target.id, "explore");
+  assert.doesNotMatch(depart, new RegExp(target.name));
+  const fleet = r.ships[0];
+  assert.ok(playerCrossing(fleet, r.time));
+  assert.equal(voyageSeconds(fleet, r.time), Math.ceil(fleet.arrival / 10));
+  assert.equal(town.wood, 51);
+  assert.equal(town.food, 176);
+  while (r.time < fleet.arrival) advance(town);
+  if (fleet.arrival % 10) {
+    assert.equal(target.known, false);
+    assert.equal(voyageSeconds(fleet, r.time), 1);
+    assert.ok(playerCrossing(fleet, r.time));
+  }
+  while (r.time % 10) advance(town);
+  assert.ok(target.known);
+  assert.equal(playerCrossing(fleet, r.time), false);
+  assert.match(r.history[0], new RegExp(target.name + " découverte"));
+});
+
+test("Le repère ignore les flottes rivales et le trafic commercial automatique", () => {
+  const { town, r, target } = city();
+  order(town, target.id, "explore");
+  const f = r.ships[0];
+  assert.equal(playerCrossing({ ...f, god: 1 }, r.time), false);
+  assert.equal(
+    playerCrossing({ ...f, god: 1, mission: "raid" }, r.time),
+    false,
+  );
+  assert.equal(playerCrossing({ ...f, mission: "trade" }, r.time), false);
+  assert.equal(
+    playerCrossing(
+      { ...f, mission: "attack", end: f.arrival + 100 },
+      f.arrival,
+    ),
+    false,
+  );
+});
+
+test("Le tracé borné suit exactement la portion naviguée de la côte vers la destination", () => {
+  const d = 9.55;
+  const initial = voyageDashes(4.12, d - 4.12, 0);
+  assert.equal(initial.length, 4);
+  assert.ok(
+    initial.every((v) => v.offset > 4.12 && v.offset < d - 4.12 && !v.passed),
+  );
+  const half = voyageDashes(4.12, d - 4.12, 0.5);
+  assert.ok(
+    half[0].passed && half[1].passed && !half[2].passed && !half[3].passed,
+  );
+  assert.equal(voyageDashes(4.12, 4.0, 0.5).length, 0);
+});
+test("L’ancien message d’une sauvegarde est masqué sans toucher à son contenu", () => {
+  const { r, target } = city();
+  const old = "Explorer · " + target.name;
+  r.history.unshift(old);
+  assert.doesNotMatch(publicRealmEntry(r, old), new RegExp(target.name));
+  assert.equal(r.history[0], old);
+  target.known = true;
+  assert.equal(publicRealmEntry(r, old), old);
+});

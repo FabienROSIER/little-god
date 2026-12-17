@@ -73,6 +73,7 @@ export type State = {
   favors?: number;
   answeredAt?: number;
   woodPrayer?: WoodPrayer;
+  harborFirst?: true;
   recovery?: number;
   surge?: number;
 };
@@ -122,6 +123,26 @@ export function prioritizeHarvest(
   )
     return false;
   harvestOrders.set(s, { material, until: s.t + harvestOrderDuration });
+  return true;
+}
+
+// Both projects already exist. The preference only swaps their order once.
+export function canChooseVillagePlan(s: State): boolean {
+  if (!s.people.length || s.level >= 3) return false;
+  let homes = 0;
+  for (const site of s.sites) {
+    if (site.kind === "Champ") return false;
+    if (site.kind === "Maison") homes++;
+  }
+  return homes === 2 || homes === 3;
+}
+
+export function chooseVillagePlan(s: State, plan: "field" | "harbor"): boolean {
+  const harborFirst = plan === "harbor";
+  if (!canChooseVillagePlan(s) || harborFirst === (s.harborFirst === true))
+    return false;
+  if (harborFirst) s.harborFirst = true;
+  else delete s.harborFirst;
   return true;
 }
 
@@ -651,15 +672,21 @@ function develop(s: State) {
     s.sites.some((b) => house(b) && b.built < 1)
   )
     return;
-  const kind =
-    s.level >= 3 && !s.sites.some((b) => b.kind === "Sanctuaire")
+  const fieldPending = s.level >= 2 && !s.sites.some((b) => b.kind === "Champ");
+  const harborPlan = fieldPending && s.harborFirst === true;
+  const fourthHouse = harborPlan && s.level === 2 && homes.length === 3;
+  const kind = fourthHouse
+    ? "Maison"
+    : !harborPlan &&
+        s.level >= 3 &&
+        !s.sites.some((b) => b.kind === "Sanctuaire")
       ? "Sanctuaire"
-      : s.level >= 2 && !s.sites.some((b) => b.kind === "Champ")
+      : fieldPending
         ? "Champ"
         : "Maison";
   if (
     kind === "Maison" &&
-    (homes.length >= 6 || capacity > s.people.length + 3)
+    (homes.length >= 6 || (!fourthHouse && capacity > s.people.length + 3))
   ) {
     const b = homes.find((h) => h.tier < s.level);
     if (!b) return;
@@ -693,6 +720,7 @@ function develop(s: State) {
           b.fire = 0;
         }
       add(s, kind, x, z, 0.05);
+      if (kind === "Champ") delete s.harborFirst;
       s.wood -= BUILD_MATERIALS.wood;
       s.stone -= BUILD_MATERIALS.stone;
       return;

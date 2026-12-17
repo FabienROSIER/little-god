@@ -16,9 +16,14 @@ import {
 import "./arena.css";
 import {
   begin,
+  beginMirrors,
   choose,
   counters,
   meteorCost,
+  mirrorAward,
+  mirrorLink,
+  mirrorRemaining,
+  MIRROR_TARGET,
   relics,
   slots,
   step,
@@ -45,6 +50,7 @@ type Profile = {
   medals: number;
   winter: number;
   refuge: number;
+  mirrors: number;
 };
 const key = "little-god-trials-v1";
 function read(): Profile {
@@ -58,6 +64,7 @@ function read(): Profile {
     medals: 0,
     winter: 0,
     refuge: 0,
+    mirrors: 0,
   };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "{}");
@@ -292,6 +299,10 @@ export function arena(
       "❄ Grand Hiver · " + profile.winter + " pts",
       () => previewWinter(lobby, "Retour aux défis"),
     ]);
+    actions.push([
+      "Failles en miroir · " + profile.mirrors + " pts",
+      previewMirrors,
+    ]);
     if (profile.dawns)
       actions.push([
         "Aube ×" + profile.dawns + " · Restaurer le village",
@@ -325,10 +336,28 @@ export function arena(
     );
   }
   $("trials").onclick = lobby;
-  function start(seed: number, hard: boolean, daily: boolean) {
+  function previewMirrors() {
+    menu(
+      "NUIT DES FAILLES · CONTRES EN DUO",
+      "Failles en miroir",
+      "Attends les deux failles qui portent la même lettre : un seul contre brise leurs premiers sceaux et allume une rune du gardien. Réunis 6 des 9 paires pour ouvrir le verrou.\n\nSi le cercle est presque vide, ferme la faille seule pour sauver un cœur. Tu peux perdre trois paires et te rattraper.",
+      [
+        [
+          "Entrer dans les miroirs",
+          () => start(randomSeed(), false, false, true),
+        ],
+        ["Retour aux défis", lobby],
+      ],
+    );
+  }
+  function start(seed: number, hard: boolean, daily: boolean, mirrors = false) {
     clearMarkers();
     game.fx.clear();
-    run = begin(seed, hard, daily);
+    run = mirrors ? beginMirrors(seed) : begin(seed, hard, daily);
+    $("arena").setAttribute(
+      "aria-label",
+      mirrors ? "Failles en miroir" : "La Nuit des failles",
+    );
     world = structuredClone(s);
     world.event = Number.MAX_SAFE_INTEGER;
     spell = -1;
@@ -361,7 +390,14 @@ export function arena(
     menu(
       "VAGUE " + run.wave + " / 3",
       "Temps suspendu",
-      "Touche les étoiles dorées pour regagner 25 énergie. La météorite ferme les failles ordinaires, mais brise ta série. Un mauvais contre coûte 1,5 s et 5 énergie.",
+      run.mirrors
+        ? run.mirrors.echoes +
+            "/" +
+            MIRROR_TARGET +
+            " échos · " +
+            mirrorRemaining(run) +
+            " paires encore possibles.\nUn contre sur une paire prête allume une rune. Fermer tôt sauve le village mais perd l’écho. Une météorite dissipe aussi le lien."
+        : "Touche les étoiles dorées pour regagner 25 énergie. La météorite ferme les failles ordinaires, mais brise ta série. Un mauvais contre coûte 1,5 s et 5 énergie.",
       [
         ["Reprendre", returnToPlay],
         ["Quitter ce défi", lobby],
@@ -369,6 +405,46 @@ export function arena(
     );
   }
   $("halt").onclick = pause;
+  function settleMirrors(t: Trial) {
+    const echoes = t.mirrors!;
+    const win = t.phase === "won";
+    const higher = win && t.score > profile.mirrors;
+    const earnedDawn = win && profile.dawns < 3;
+    const stored =
+      !win || write(Object.assign(profile, mirrorAward(t, profile)));
+    tone(win ? 880 : 110, 0.9);
+    menu(
+      higher
+        ? "✦ NOUVEAU RECORD · MIROIRS"
+        : profile.mirrors
+          ? "RECORD MIROIRS · " + profile.mirrors
+          : "RECORD À VALIDER EN GAGNANT",
+      win
+        ? "Le gardien des miroirs tombe"
+        : echoes.locked
+          ? "Le verrou tient encore"
+          : "La nuit l’emporte",
+      t.score +
+        " points · " +
+        echoes.echoes +
+        "/" +
+        MIRROR_TARGET +
+        " échos.\n" +
+        (win
+          ? earnedDawn
+            ? "Aube gagnée. Utilise-la dans les Chroniques."
+            : "Réserve d’Aubes pleine."
+          : echoes.locked
+            ? "Réunis davantage de paires avant le dernier gardien. Tu peux rejouer exactement cette nuit."
+            : "Attends les failles jumelles quand tu as le temps ; referme les autres en urgence.") +
+        (stored ? "" : "\nStockage local indisponible."),
+      [
+        ["Rejouer les mêmes miroirs", () => start(t.seed, false, false, true)],
+        ["Autres défis et récompenses", lobby],
+        ["Retour à l’île", leave],
+      ],
+    );
+  }
   function settle(t: Trial) {
     if (t.phase === "play") return;
     spell = -1;
@@ -392,6 +468,7 @@ export function arena(
       );
       return;
     }
+    if (t.mirrors) return settleMirrors(t);
     const win = t.phase === "won";
     if (t.daily && profile.day !== t.seed) {
       profile.day = t.seed;
@@ -445,6 +522,9 @@ export function arena(
     const r = t.rifts.find((r) => r.id === id);
     const p = spell;
     const source = r?.slot;
+    const link = r && mirrorLink(t, r);
+    const previousEchoes = t.mirrors?.echoes;
+    const focused = !!t.mirrors && markers.get(id) === document.activeElement;
     const result = strike(t, id, p);
     switch (result) {
       case "idle":
@@ -467,10 +547,51 @@ export function arena(
         tone(370 + Math.min(t.combo, 12) * 52);
         spell = -1;
         until = 0;
+        if (link?.twin && t.mirrors?.echoes !== previousEchoes) {
+          game.fx.burst(p, slots[link.twin.slot]);
+          feedbackFor(
+            "Écho réuni · " +
+              t.mirrors!.echoes +
+              "/" +
+              MIRROR_TARGET +
+              " runes",
+          );
+        } else if (p !== 5 && link?.state === "pending") {
+          feedbackFor("Sceau brisé seul · Cette paire ne donnera plus d’écho");
+        }
         break;
     }
     sync(t);
+    if (focused && t.phase === "play" && !markers.has(id)) {
+      spells[[...counters, 5].indexOf(p)]?.focus({ preventScroll: true });
+    }
     settle(t);
+  }
+  const linkName = (group: number) => String.fromCharCode(65 + group);
+  function mirrorAdvice(t: Trial) {
+    if (!t.mirrors || t.rifts.some((r) => r.boss)) return;
+    if (spell === 5) return "Météorite · Sauve les cœurs, dissipe les échos";
+    if (t.mirrors.echoes >= MIRROR_TARGET)
+      return "Verrou ouvert · Ferme les failles restantes";
+    const remaining = mirrorRemaining(t);
+    if (t.mirrors.echoes + remaining < MIRROR_TARGET)
+      return "Plus assez de paires · Tu pourras rejouer cette nuit";
+    const pending = t.rifts.find((r) => mirrorLink(t, r)?.state === "pending");
+    if (pending && pending.life <= 24)
+      return "Cercle presque vide · Ferme la faille seule";
+    const ready = t.rifts.find((r) => mirrorLink(t, r)?.state === "ready");
+    if (ready)
+      return "Miroir " + linkName(ready.mirror!) + " · Un contre pour les deux premiers sceaux";
+    if (pending)
+      return "Miroir " + linkName(pending.mirror!) + " · Attends sa sœur";
+    return (
+      remaining +
+      " paires encore possibles · " +
+      t.mirrors.echoes +
+      "/" +
+      MIRROR_TARGET +
+      " échos"
+    );
   }
   function sync(t: Trial) {
     const boss = t.rifts.find((r) => r.boss);
@@ -479,26 +600,33 @@ export function arena(
       : "Vague " + t.wave + "/3";
     $("hearts").textContent = "♥".repeat(t.hearts);
     $("score").textContent =
-      t.score + " pts" + (t.combo > 1 ? " · ×" + t.combo : "");
+      t.score +
+      " pts" +
+      (t.mirrors
+        ? " · Échos " + t.mirrors.echoes + "/" + MIRROR_TARGET
+        : t.combo > 1
+          ? " · ×" + t.combo
+          : "");
     $("mana").textContent = "ϟ " + Math.floor(t.energy) + " / 100";
     $("mana").style.setProperty("--charge", t.energy + "%");
     $("advice").textContent =
       performance.now() < until
         ? feedback
-        : spell === 5
-          ? "Toutes les failles · 1 sceau du gardien"
-          : spell >= 0
-            ? "Touche la faille · " + powers[spell]
-            : boss
-              ? "Brise les sceaux avant le dernier coup !"
-              : t.orb >= 0
-                ? "Touche l’étoile pour gagner 25 énergie"
-                : t.wave === 1
-                  ? "Choisis le même symbole puis touche la faille"
-                  : "Série · " +
-                    t.combo +
-                    "   ✦   Failles restantes · " +
-                    (t.remaining + t.rifts.length);
+        : (mirrorAdvice(t) ??
+          (spell === 5
+            ? "Toutes les failles · 1 sceau du gardien"
+            : spell >= 0
+              ? "Touche la faille · " + powers[spell]
+              : boss
+                ? "Brise les sceaux avant le dernier coup !"
+                : t.orb >= 0
+                  ? "Touche l’étoile pour gagner 25 énergie"
+                  : t.wave === 1
+                    ? "Choisis le même symbole puis touche la faille"
+                    : "Série · " +
+                      t.combo +
+                      "   ✦   Failles restantes · " +
+                      (t.remaining + t.rifts.length)));
     spells.forEach((b, n) => {
       const cost = n === 3 ? meteorCost(t) : 15;
       b.classList.toggle("picked", spell === [0, 6, 4, 5][n]);
@@ -517,6 +645,7 @@ export function arena(
       percent: number,
       boss: boolean,
       remaining: number,
+      link?: ReturnType<typeof mirrorLink>,
     ) {
       let b = markers.get(id);
       if (!b) {
@@ -542,6 +671,36 @@ export function arena(
             : icon(counters[n]) +
               (remaining > 1 ? "<b>" + remaining + "</b>" : "");
       }
+      if (t.mirrors && id >= 0) {
+        const label =
+          (boss ? "Gardien" : threats[n]) +
+          " · " +
+          powers[counters[n]] +
+          (link
+            ? " · Miroir " +
+              linkName(link.group) +
+              " · " +
+              (link.state === "ready" ? "écho prêt" : "sœur en approche")
+            : "");
+        if (b.getAttribute("aria-label") !== label)
+          b.setAttribute("aria-label", label);
+        let token = b.querySelector(".mirror-token");
+        if (link) {
+          b.dataset.mirror = link.state;
+          if (!token) {
+            token = document.createElement("span");
+            token.className = "mirror-token";
+            token.setAttribute("aria-hidden", "true");
+            b.append(token);
+          }
+          const letter =
+            linkName(link.group) + (link.state === "ready" ? " ↔" : " ·");
+          if (token.textContent !== letter) token.textContent = letter;
+        } else {
+          delete b.dataset.mirror;
+          token?.remove();
+        }
+      }
       b.style.setProperty("--life", percent * 360 + "deg");
       b.classList.toggle("urgent", percent < 0.27);
     }
@@ -553,6 +712,7 @@ export function arena(
         r.life / r.max,
         r.boss,
         r.sequence.length,
+        mirrorLink(t, r),
       );
     if (t.orb >= 0) mark(-1, t.orb, 0, t.orbTime / 48, false, 1);
   }

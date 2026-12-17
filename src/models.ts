@@ -142,20 +142,46 @@ export function decorate(scene: T.Object3D, s: State) {
         0.088,
       );
   }
+  const courtStart = 33,
+    courtColumns = 5,
+    courtRows = 6;
   for (let i = 0; i < 115; i++) {
-    const z = -1 + i * 0.068,
-      x = 0.42 * Math.sin(z * 1.25) + (rnd() - 0.5) * 0.8;
-    put(
-      "stone",
-      i % 3 ? 0xe1b473 : 0xf2cc88,
-      x,
-      height(s.seed, x, z) + 0.012,
-      z,
-      0.34,
-      0.045,
-      0.29,
-      x,
-    );
+    const jitter = rnd() - 0.5;
+    const slot = i - courtStart;
+    // The real couriers unload here, between z=1.6 and z=2.65. Widen
+    // this stretch of the path with the same stones, not an imaginary store.
+    if (slot >= 0 && slot < courtColumns * courtRows) {
+      const row = Math.floor(slot / courtColumns),
+        column = slot % courtColumns,
+        end = row === 0 || row === courtRows - 1,
+        x = (column - 2) * (end ? 0.47 : 0.54) + jitter * 0.12,
+        z = 1.27 + row * 0.34 + jitter * 0.07;
+      put(
+        "stone",
+        end && column === 2 ? 0xcbbd9a : [0xaeb4a4, 0x929e94, 0xbfc2ac][i % 3],
+        x,
+        height(s.seed, x, z) + 0.016,
+        z,
+        0.57 + jitter * 0.08,
+        0.048,
+        0.39,
+        jitter * 0.35,
+      );
+    } else {
+      const z = -1 + i * 0.068,
+        x = 0.42 * Math.sin(z * 1.25) + jitter * 0.8;
+      put(
+        "stone",
+        i % 3 ? 0xe1b473 : 0xf2cc88,
+        x,
+        height(s.seed, x, z) + 0.012,
+        z,
+        0.34,
+        0.045,
+        0.29,
+        x,
+      );
+    }
   }
   flush();
 }

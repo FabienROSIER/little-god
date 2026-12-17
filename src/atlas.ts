@@ -1,3 +1,8 @@
+import {
+  playerCrossing,
+  publicRealmEntry,
+  voyageSeconds,
+} from "./voyage-guide";
 import "./atlas.css";
 import {
   biomes,
@@ -163,7 +168,13 @@ export function navigation(
   $("dispatch").onclick = () => {
     const f = warning(s.realm!);
     if (f) select(f.to);
-    else controls.modal("Journal de bord", s.realm!.history.join("\n"));
+    else
+      controls.modal(
+        "Journal de bord",
+        s
+          .realm!.history.map((entry) => publicRealmEntry(s.realm!, entry))
+          .join("\n"),
+      );
   };
   function click(key: string) {
     const r = s.realm!;
@@ -329,13 +340,14 @@ export function navigation(
         r.lands[danger.to].name +
         " · " +
         seconds(danger.end - r.time)
-      : r.history[0];
+      : publicRealmEntry(r, r.history[0]);
     $("dispatch").classList.toggle("danger", !!danger);
     $("notice").hidden = performance.now() > alertTime || !danger;
     waters.classList.toggle("closeup", zoom);
     if (!danger && performance.now() < alertTime)
       $("dispatch").textContent = $("notice").textContent;
 
+    const voyages = r.ships.filter((f) => playerCrossing(f, r.time));
     for (const a of r.lands) {
       if (!tags[a.id]) {
         const tag = document.createElement("button");
@@ -364,10 +376,24 @@ export function navigation(
               ? "↝ "
               : "") + (a.known ? a.name : "?");
       if (tag.textContent !== title) tag.textContent = title;
-      tag.setAttribute(
-        "aria-label",
-        a.known ? a.name : "Explorer la brume " + a.id,
-      );
+      const voyage = voyages.find((f) => f.to === a.id);
+      if (voyage) {
+        const eta = voyageSeconds(voyage, r.time) + " s";
+        const text = "En mer · " + eta;
+        if (tag.dataset.eta !== text) tag.dataset.eta = text;
+      } else if (tag.dataset.eta !== undefined) delete tag.dataset.eta;
+      const name = voyage
+        ? fleetNames[voyage.mission] +
+          " en mer vers " +
+          (a.known ? a.name : "la brume " + a.id) +
+          " · " +
+          voyageSeconds(voyage, r.time) +
+          " s"
+        : a.known
+          ? a.name
+          : "Explorer la brume " + a.id;
+      if (tag.getAttribute("aria-label") !== name)
+        tag.setAttribute("aria-label", name);
     }
     let html = "";
     panel.classList.toggle(
@@ -571,7 +597,9 @@ export function navigation(
           " · " +
           gods[f.god] +
           " · " +
-          seconds(f.end - r.time) +
+          (playerCrossing(f, r.time)
+            ? voyageSeconds(f, r.time) + " s"
+            : seconds(f.end - r.time)) +
           (hostile(f) && l.known
             ? f.arrival <= r.time
               ? " · Combat"

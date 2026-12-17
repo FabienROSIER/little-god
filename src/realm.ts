@@ -7,6 +7,7 @@ import {
   localSeed,
 } from "./settlement.ts";
 import type { State, Person } from "./sim.ts";
+import { UNKNOWN_VOYAGE } from "./voyage-guide.ts";
 
 export const gods = ["Vous", "Soléa", "Néréos", "Kharos", "Sylva", "Umbra"];
 export const temper = [
@@ -118,6 +119,81 @@ export type Realm = {
   pressure?: number;
   relaxAt?: number;
 };
+const channelWidth = 8.44;
+const archipelagoShapes = [
+  [
+    [-4, 12.3],
+    [11.1, 3.4],
+    [12.1, -6.9],
+    [7.6, 12.5],
+    [3.8, -9.2],
+    [-8.8, 2],
+    [-13.2, -5.6],
+    [-5.3, -9.5],
+  ],
+  [
+    [-6.3, -10.7],
+    [4.9, 11.1],
+    [-13.4, -4.6],
+    [6, -13.1],
+    [14, -4],
+    [13.2, 5.2],
+    [-8.8, 12],
+    [-8.9, 3.2],
+  ],
+  [
+    [2.4, -9.5],
+    [10.5, 6.8],
+    [-13.3, 6],
+    [-6.5, -10.6],
+    [10.8, -4],
+    [3, 13.6],
+    [-7.7, 13.1],
+    [-12.9, -3.7],
+  ],
+] as const;
+function archipelago(seed: number): Point[] {
+  const shape = { rng: (seed ^ 0xea70901d) >>> 0 };
+  const full = 2 * Math.PI;
+  const pattern =
+    archipelagoShapes[Math.floor(random(shape) * archipelagoShapes.length)];
+  const turn = (Math.floor(random(shape) * 4) * Math.PI) / 2;
+  const mirror = random(shape) < 0.5 ? -1 : 1;
+  // Deform shoreline groups, not grid cells. Accept the transformation
+  // only when the chart fits and the sea between islands stays navigable.
+  for (let attempt = 0; attempt < 48; attempt++) {
+    const angle = turn + (random(shape) - 0.5) * 0.22;
+    const c = Math.cos(angle),
+      d = Math.sin(angle);
+    const places = pattern.map(([u, v]) => {
+      const px = u + (random(shape) - 0.5) * 1.1;
+      const pz = v + (random(shape) - 0.5) * 1.1;
+      return { x: mirror * (px * c - pz * d), z: px * d + pz * c };
+    });
+    if (
+      places.slice(0, 2).some((p) => Math.hypot(p.x, p.z) > 14) ||
+      Math.hypot(places[2].x, places[2].z) < 11.3 ||
+      places.some(
+        (p, i) =>
+          Math.max(Math.abs(p.x), Math.abs(p.z)) >= 14.15 ||
+          Math.hypot(p.x, p.z) < channelWidth ||
+          places.slice(0, i).some((other) => dist(p, other) < channelWidth),
+      )
+    )
+      continue;
+    const angles = places
+      .map((p) => Math.atan2(p.z, p.x))
+      .sort((a, b) => a - b);
+    const gaps = angles.map((angle, i) =>
+      i === 0 ? angle + full - angles[7] : angle - angles[i - 1],
+    );
+    if (Math.max(...gaps) - Math.min(...gaps) < 0.36) continue;
+    return [{ x: 0, z: 0 }, ...places];
+  }
+  // The unperturbed, hand-shaped layouts obey the same limits.
+  return [{ x: 0, z: 0 }, ...pattern.map(([x, z]) => ({ x, z }))];
+}
+
 export function generate(seed: number, legacy = 0): Realm {
   const r: Realm = {
     war: false,
@@ -141,35 +217,20 @@ export function generate(seed: number, legacy = 0): Realm {
   };
   const pool = [1, 2, 3, 4, 5, 6, 7, 8];
   const owners = [0, -1, -1, 1, 2, 3, 4, 5, -1];
-  const coords = [
-    [0, 0],
-    [-10, 0],
-    [0, 10],
-    [10, -10],
-    [-10, 10],
-    [10, 0],
-    [-10, -10],
-    [10, 10],
-    [0, -10],
-  ];
-  // Rotate and reflect the geography without moving the capital.
-  const angle = (Math.floor(random(r) * 4) * Math.PI) / 2,
-    sign = random(r) < 0.5 ? -1 : 1;
-  for (const [id, [u, v]] of coords.entries()) {
+  const coords = archipelago(seed);
+  // Keep the historical stream for biomes, populations and rival turns.
+  // The new shoreline chart uses an independent seeded stream.
+  random(r);
+  random(r);
+  for (const [id, { x, z }] of coords.entries()) {
     const kind = id
       ? pool.splice(Math.floor(random(r) * pool.length), 1)[0]
       : 0;
     const owner = owners[id];
-    const x = id
-      ? Math.round((u * Math.cos(angle) - v * Math.sin(angle)) * sign) +
-        random(r) * 1.6 -
-        0.8
-      : 0;
-    const z = id
-      ? Math.round(v * Math.cos(angle) + u * Math.sin(angle)) +
-        random(r) * 1.6 -
-        0.8
-      : 0;
+    if (id) {
+      random(r);
+      random(r);
+    }
     r.lands.push({
       id,
       x,
@@ -605,7 +666,12 @@ export function orders(s: State, id: number) {
         for (const k of coins)
           if (k === "gold") r.gold -= price[k]!;
           else s[k] -= price[k]!;
-        news(r, title + " · " + l.name);
+        news(
+          r,
+          key === "explore" && !l.known
+            ? UNKNOWN_VOYAGE
+            : title + " · " + l.name,
+        );
         action();
         progress(s, r);
         return r.history[0];

@@ -391,3 +391,22 @@
   color: #dfff94;
   font-size: 16px;
 }
+#rifts .mirror-token {
+  position: absolute;
+  bottom: -7px;
+  inset-inline: 5px;
+  min-width: max-content;
+  border: 1px solid #d6c5a982;
+  border-radius: 12px;
+  padding: 1px 5px;
+  background: #251b3b;
+  color: #fff1ca;
+  font: 800 10px/13px system-ui;
+  letter-spacing: 0.09em;
+  pointer-events: none;
+}
+#rifts [data-mirror="ready"] .mirror-token {
+  color: #321b34;
+  background: #ffdd96;
+  border-color: #ffebbf;
+}

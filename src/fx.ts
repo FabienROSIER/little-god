@@ -21,16 +21,27 @@ export function effects(scene: T.Scene, seed: number) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let world: R.World | undefined;
   let bodies: { body: R.RigidBody; age: number }[] = [];
-  const ready = import("@dimforge/rapier3d-compat").then(
-    async ({ default: r }) => {
+  const ready = import("@dimforge/rapier3d-compat")
+    .then(async ({ default: r }) => {
       await r.init();
-      world = new r.World({ x: 0, y: -16, z: 0 });
-      world.createCollider(
-        r.ColliderDesc.cuboid(18, 0.3, 18).setTranslation(0, 0.48, 0),
-      );
+      const physics = new r.World({ x: 0, y: -16, z: 0 });
+      try {
+        physics.createCollider(
+          r.ColliderDesc.cuboid(18, 0.3, 18).setTranslation(0, 0.48, 0),
+        );
+      } catch (error) {
+        physics.free();
+        throw error;
+      }
+      world = physics;
       return r;
-    },
-  );
+    })
+    .catch((error: unknown) => {
+      // Only optional bouncing debris uses Rapier. Keep the spell, flash and
+      // ballistic particles when its asset is unavailable on a slow network.
+      console.warn("Les débris 3D optionnels n’ont pas pu être chargés.", error);
+      return undefined;
+    });
   const ring = new T.RingGeometry(0.94, 1, 60).rotateX(-Math.PI / 2);
   const scars: { q: Point; life: number }[] = [];
   const flash = new T.PointLight(0xffcc88, 0, 10);
@@ -103,7 +114,7 @@ export function effects(scene: T.Scene, seed: number) {
     });
     if (i === 4 || i === 5)
       ready.then((r) => {
-        if (!world) return;
+        if (!r || !world) return;
         for (let j = 0; j < (i === 5 ? 28 : 10) && bodies.length < 64; j++) {
           const body = world.createRigidBody(
             r.RigidBodyDesc.dynamic()
