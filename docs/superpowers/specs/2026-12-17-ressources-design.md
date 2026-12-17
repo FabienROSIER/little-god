@@ -1,0 +1,7 @@
+# Ressources lisibles et choix de récolte
+Le joueur doit identifier Habitants, Vivres, Bois, Pierre, Ferveur sur téléphone sans cacher l’île, puis comprendre quoi faire maintenant. Un glossaire seul n'aide pas dans une pénurie ; de nouvelles monnaies ou un rééquilibrage global obscurciraient la boucle. Choix : libellés visibles, détails contextuels au toucher et priorité temporaire de récolte. La nourriture, le repos et les chantiers restent prioritaires ; aucun stock ou vitesse n'est offert. Les transports en cours ne changent pas. Une seule priorité, maximum 45 secondes de jeu, s'arrête dès le minimum utile. Pas de modification des coûts, des sauvegardes existantes ou des commandes d'archipel.
+
+
+Arbitrage retenu après revue croisée : sur un foyer, le Vent accélère les porteurs mais propage le feu vers les cibles annoncées. Demander une décision uniquement si la propagation a réellement une cible, sans dépenser avant confirmation ; la Pluie peut être préparée sans être lancée. Le Vent à distance garde son geste direct. Au clavier, le choix risqué n’est jamais le choix initial.
+
+Après rejeu : priorités visibles quand les vivres passent d’abord ; message quand le matériau ciblé arrive, avant même qu’un chantier dépense le stock ; raccourcis avec coût clair, inactifs si l’énergie manque. Rien n’est ajouté au format de sauvegarde. La prière récompensée à la livraison (et les choix de pionniers) restent des chantiers séparés.

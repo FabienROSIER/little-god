@@ -558,3 +558,100 @@ nav button.active {
     width: 100%;
   }
 }
+
+/* Named resource tiles keep their meaning without hover on touch screens. */
+#main #stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(44px, 1fr));
+  gap: 1px;
+  padding: 2px 3px;
+  background: linear-gradient(#1b4755f5, #0d303ef7);
+}
+#stats .stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  line-height: 1.06;
+}
+#stats .stat + .stat {
+  box-shadow: -2px 0 0 -1px #ffdf9735;
+}
+#stats .stat:hover,
+#stats .stat:focus-visible {
+  border-color: #ffe493;
+  background: #355968;
+}
+#stats .stat-count {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 15px;
+}
+#stats .stat svg {
+  width: 14px;
+  height: 14px;
+}
+#stats .stat:nth-child(2) svg {
+  stroke: #ffa380;
+}
+#stats .stat:nth-child(3) svg {
+  stroke: #e6ab74;
+}
+#stats .stat:nth-child(4) svg {
+  stroke: #b3d4e5;
+}
+#stats .stat:last-child svg {
+  fill: #ffdc91;
+}
+#stats .stat-name {
+  font-size: 11px;
+  color: #f0dfb8;
+  margin-top: 3px;
+}
+#stats .stat[data-priority="active"] {
+  border-color: #a7e4c4;
+  background: #145956;
+}
+#stats .stat.stat-low {
+  background: #793f2c;
+}
+@media (max-width: 850px), (max-height: 520px) {
+  #main {
+    --resource-controls-top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+  }
+  #main :is(#journal, #home, #archipel, #trials) {
+    top: var(--resource-controls-top);
+  }
+}
+@media (max-width: 550px) {
+  #main {
+    --resource-controls-top: calc(max(10px, env(safe-area-inset-top)) + 101px);
+  }
+  #main aside {
+    top: calc(var(--resource-controls-top) + 48px);
+  }
+}
+#stats .stat[data-priority="waiting"] {
+  border-style: dashed;
+  border-color: #e6bd77;
+}
+#stats .stat[data-priority="waiting"] .stat-count::after {
+  content: "⌛";
+  font-size: 9px;
+}
+dialog button:disabled {
+  color: #dec9a7;
+  border-color: #a48b666a;
+  box-shadow: none;
+  cursor: default;
+}
