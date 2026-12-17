@@ -170,3 +170,61 @@ test("Défi tactile, pause et retour sans modifier le village", async ({
   expect(errors).toEqual([]);
   await page.close();
 });
+
+test("Le Grand Hiver est accessible depuis la progression et l’Aube se dépense dans les chroniques", async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 844, height: 390 },
+    hasTouch: true,
+  });
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(String(err)));
+  const village = create(42);
+  village.dry = 800;
+  village.energy = 17;
+  await page.addInitScript((state) => {
+    localStorage.setItem("little-god-v1", JSON.stringify(state));
+    localStorage.setItem("little-god-trials-v1", JSON.stringify({ dawns: 1 }));
+  }, village);
+  await page.goto(baseURL);
+  await page.tap("#resume");
+  await page.tap("#pause");
+  const save = () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      return JSON.parse(localStorage.getItem("little-god-v1"));
+    });
+  const before = await save();
+  await page.tap("#village");
+  await expect(page.locator("article")).toContainText("Objectif");
+  await page.getByRole("button", { name: "Voir Le Grand Hiver" }).tap();
+  await expect(page.locator("#card")).toContainText("copie");
+  await page.getByRole("button", { name: "Entrer dans l’hiver" }).tap();
+  await page.tap("#halt");
+  await page.getByRole("button", { name: "Quitter ce défi" }).tap();
+  await page.getByRole("button", { name: "Retour à l’île" }).tap();
+  expect(await save()).toEqual(before);
+
+  await page.tap("#journal");
+  await expect(page.locator("article")).toContainText("sécheresse");
+  await expect(
+    page.getByRole("button", { name: "Voir Le Grand Hiver" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Utiliser une Aube (1)" }).tap();
+  const after = await save();
+  expect(after.dry).toBe(0);
+  expect(after.energy).toBe(100);
+  expect(after.level).toBe(before.level);
+  expect(after.t).toBe(before.t);
+  await page.tap("#journal");
+  await expect(
+    page.getByRole("button", { name: /Utiliser une Aube/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Voir Le Grand Hiver" }),
+  ).toHaveCount(0);
+  expect(errors).toEqual([]);
+  await page.close();
+});

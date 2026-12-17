@@ -154,7 +154,7 @@ export function arena(
     game.fx.clear();
     returnHome();
   }
-  function lobby() {
+  function enter() {
     resetWinter();
     run = undefined;
     world = undefined;
@@ -162,6 +162,50 @@ export function arena(
     game.fx.clear();
     $("main").hidden = true;
     $("arena").hidden = false;
+  }
+  function applyDawn() {
+    if (!profile.dawns) return;
+    profile.dawns--;
+    if (!write(profile)) {
+      profile.dawns++;
+      return;
+    }
+    s.dry = 0;
+    s.energy = 100;
+    s.recovery = s.t;
+    s.food = Math.min(70 + s.level * 70, s.food + 40);
+    for (const b of s.sites) {
+      b.fire = 0;
+      b.ruinsUntil = s.t;
+    }
+    for (const p of s.people) {
+      p.hunger = 0;
+      p.bless = 350;
+    }
+    s.log.unshift("Aube · Feux éteints et peuple béni");
+    s.log.length = Math.min(8, s.log.length);
+    leave();
+    game.fx.burst(3, { x: 0, z: 0 });
+    tone(990);
+  }
+  function previewWinter(
+    back: () => void = leave,
+    backLabel = "Retour à l’île",
+  ) {
+    enter();
+    menu(
+      "SURVIE · 90 SECONDES",
+      "Le Grand Hiver",
+      winterRules +
+        "\n\nTu joues sur une copie de ton village : ses réserves de bois t’aident au départ. En cas de victoire, garde une Aube pour secourir ton vrai village (3 en réserve maximum).",
+      [
+        ["Entrer dans l’hiver", () => beginWinter(randomSeed())],
+        [backLabel, back],
+      ],
+    );
+  }
+  function lobby() {
+    enter();
     const daily = profile.day === today() ? profile.daily : 0;
     const actions: [string, () => void][] = [
       ["Défi du jour · " + daily + " pts", () => start(today(), false, true)],
@@ -176,37 +220,12 @@ export function arena(
     ];
     actions.push([
       "❄ Grand Hiver · " + profile.winter + " pts",
-      () => {
-        menu("SURVIE · 90 SECONDES", "Le Grand Hiver", winterRules, [
-          ["Entrer dans l’hiver", () => beginWinter(randomSeed())],
-          ["Retour aux défis", lobby],
-        ]);
-      },
+      () => previewWinter(lobby, "Retour aux défis"),
     ]);
     if (profile.dawns)
       actions.push([
         "Aube ×" + profile.dawns + " · Restaurer le village",
-        () => {
-          profile.dawns--;
-          write(profile);
-          s.dry = 0;
-          s.energy = 100;
-          s.recovery = s.t;
-          s.food = Math.min(70 + s.level * 70, s.food + 40);
-          for (const b of s.sites) {
-            b.fire = 0;
-            b.ruinsUntil = s.t;
-          }
-          for (const p of s.people) {
-            p.hunger = 0;
-            p.bless = 350;
-          }
-          s.log.unshift("Aube · Feux éteints et peuple béni");
-          s.log.length = Math.min(8, s.log.length);
-          leave();
-          game.fx.burst(3, { x: 0, z: 0 });
-          tone(990);
-        },
+        applyDawn,
       ]);
     const marks = [1, 2, 4].map((i) => (profile.medals & i ? "★" : "☆"));
     actions.push(
@@ -231,7 +250,7 @@ export function arena(
     menu(
       "☾  " + profile.wins + " VICTOIRE" + (profile.wins <= 1 ? "" : "S"),
       "Les épreuves divines",
-      "Nuit des failles · Associe les symboles pendant trois vagues et bats le gardien. Grand Hiver · Gère le feu et le bois.\nTon île reste intacte. Une victoire rapporte une Aube (3 max).",
+      "Nuit des failles · Associe les symboles pendant trois vagues et bats le gardien. Grand Hiver · Gère le feu et le bois.\nTon île reste intacte. Le Grand Hiver rapporte des Aubes ; la Nuit des failles permet de gagner la couronne du sanctuaire.",
       actions,
     );
   }
@@ -559,6 +578,7 @@ export function arena(
         frostHud(w);
         if (w.phase !== "play") {
           const win = w.phase === "won";
+          const earnedDawn = win && profile.dawns < 3;
           if (win) {
             profile.wins++;
             profile.dawns = Math.min(3, profile.dawns + 1);
@@ -577,7 +597,11 @@ export function arena(
               " points · " +
               w.saved +
               " incendies évités" +
-              (win ? " · Aube gagnée" : "") +
+              (earnedDawn && stored
+                ? " · Aube gagnée : à utiliser dans les Chroniques du village"
+                : win && stored
+                  ? " · Réserve d’Aubes pleine"
+                  : "") +
               (stored ? "" : " · Stockage indisponible"),
             [
               ["Rejouer cet hiver", () => beginWinter(w.seed)],
@@ -635,5 +659,12 @@ export function arena(
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) pause();
   });
-  return { active: () => !$("arena").hidden, frame, pause };
+  return {
+    active: () => !$("arena").hidden,
+    frame,
+    pause,
+    previewWinter: () => previewWinter(),
+    dawns: () => profile.dawns,
+    applyDawn,
+  };
 }

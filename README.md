@@ -65,7 +65,9 @@ Après les deux premières vagues, choisissez une relique parmi trois. Le gardie
 
 Tenez 90 secondes, avec un froid qui s’intensifie toutes les 30 secondes. Le bois initial dépend de votre réserve. Touchez un arbre marqué pour le couper, au prix de 5 points de chaleur. Attiser le foyer coûte 12 bois et rétablit jusqu’à 34 points. Anticipez un incendie avec un pare-feu à 9 bois ou éteignez-le en touchant le foyer d’incendie pour 14 points de chaleur. Trois incendies non maîtrisés ou un foyer à zéro mettent fin à la tentative.
 
-Chaque victoire donne une **Aube**, dans la limite de trois. Utilisez-la depuis les défis pour éteindre les feux du village, lever la sécheresse, recharger l’énergie, ravitailler le grenier et bénir les habitants. Les maisons endommagées doivent encore être reconstruites.
+Le panneau de progression du village propose le Grand Hiver comme épreuve facultative. En cas de feu ou de sécheresse, les Chroniques le signalent aussi, sans remplacer la prière ni le pouvoir de pluie.
+
+Chaque victoire donne une **Aube**, dans la limite de trois. Utilisez-la depuis les Chroniques ou depuis les défis pour éteindre les feux du village, lever la sécheresse, recharger l’énergie, ravitailler le grenier et bénir les habitants. Les maisons endommagées doivent encore être reconstruites.
 
 ## Développement
 

@@ -213,28 +213,55 @@ el("#home").onclick = () => {
   game.toggle();
   hud();
 };
+function winterAction(): [string, () => void] {
+  return [
+    "Voir Le Grand Hiver",
+    () => {
+      dialog.close();
+      trials.previewWinter();
+    },
+  ];
+}
 el("#journal").onclick = () => {
   const wish = request(s);
+  const relief = wish?.i === 0;
+  const dawns = trials.dawns();
+  const actions: [string, () => void][] = [];
+  if (wish)
+    actions.push([
+      "Choisir · " + powers[wish.i],
+      () => {
+        dialog.close();
+        power = -1;
+        buttons[wish.i].click();
+      },
+    ]);
+  if (dawns)
+    actions.push([
+      "Utiliser une Aube (" + dawns + ")",
+      () => {
+        dialog.close();
+        trials.applyDawn();
+      },
+    ]);
+  if (relief) actions.push(winterAction());
   modal(
     "Chroniques",
-    (wish
-      ? "Prière · " +
-        wish.message +
-        ((s.answeredAt ?? -150) + 150 <= s.t ? " (+8 ferveur)" : "") +
-        "\n\n"
-      : "") + s.log.join("\n"),
-    wish
-      ? [
-          [
-            "Choisir · " + powers[wish.i],
-            () => {
-              dialog.close();
-              power = -1;
-              buttons[wish.i].click();
-            },
-          ],
-        ]
-      : [],
+    [
+      wish &&
+        "Prière · " +
+          wish.message +
+          ((s.answeredAt ?? -150) + 150 <= s.t ? " (+8 ferveur)" : ""),
+      dawns
+        ? "Aube · Éteint les feux, lève la sécheresse et ravitaille le village."
+        : relief
+          ? "La pluie répond à la prière. En option, remportez une Aube au Grand Hiver pour secourir le village."
+          : "",
+      s.log.join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    actions,
   );
 };
 el("#village").onclick = () =>
@@ -246,7 +273,9 @@ Vivres ${s.food} · Bois ${s.wood} · Pierre ${s.stone}
 Croyance ${Math.round(belief(s))} % · Ferveur ${Math.floor(s.glory)}
 Prières exaucées · ${s.favors ?? 0}
 ${(s.recovery ?? 0) > s.t ? "Naissances suspendues · " + Math.ceil((s.recovery! - s.t) / 10) + " s" : s.dry ? "La sécheresse suspend les naissances." : "9 bois et 4 pierres par chantier."} Chaque maison améliorée accueille davantage de familles.
-${s.level < 5 ? "Objectif · " + (2 + s.level) + " maisons pour atteindre " + levels[s.level] : "Votre cité sacrée rayonne !"}`,
+${s.level < 5 ? "Objectif · " + (2 + s.level) + " maisons pour atteindre " + levels[s.level] : "Votre cité sacrée rayonne !"}
+Épreuve facultative · Le Grand Hiver permet de gagner une Aube, à utiliser dans les Chroniques.`,
+    [winterAction()],
   );
 el("#pause").onclick = () => {
   pause = !pause;
