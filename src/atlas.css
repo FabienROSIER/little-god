@@ -187,6 +187,9 @@ main #archipel.danger {
   }
 }
 @media (max-width: 550px) {
+  #main {
+    --journal-slot-height: 56px;
+  }
   #archipel {
     top: 98px;
     right: 144px;
@@ -204,15 +207,24 @@ main #archipel.danger {
     font-size: 12px;
   }
   #main #journal {
-    max-width: min(calc(100vw - 208px), 250px);
-    min-height: 42px;
+    /* Keep the same touch target when the prayer or archipelago alert changes. */
+    width: min(calc(100vw - 228px), 250px);
+    max-width: none;
+    height: var(--journal-slot-height);
     line-height: 1.16;
     white-space: normal;
     text-overflow: clip;
     padding: 4px 6px;
   }
-  #main:has(#archipel.danger) #journal {
-    max-width: calc(100vw - 228px);
+  #main > aside {
+    top: calc(
+      var(--resource-controls-top, 98px) + var(--journal-slot-height) + 8px
+    );
+  }
+}
+@media (max-width: 360px) {
+  #main {
+    --journal-slot-height: 66px;
   }
 }
 @media (max-aspect-ratio: 11/10) {
@@ -261,7 +273,7 @@ main #archipel.danger {
 }
 @media (min-width: 551px) {
   #main #journal {
-    max-width: min(310px, calc(100vw - 299px));
+    width: min(240px, calc(100vw - 299px));
   }
 }
 #info p.income {

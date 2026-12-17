@@ -637,9 +637,6 @@ nav button.active {
   #main {
     --resource-controls-top: calc(max(10px, env(safe-area-inset-top)) + 101px);
   }
-  #main aside {
-    top: calc(var(--resource-controls-top) + 48px);
-  }
 }
 #stats .stat[data-priority="waiting"] {
   border-style: dashed;
