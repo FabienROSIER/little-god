@@ -690,6 +690,7 @@ export function models(scene: T.Object3D) {
     votiveBelfry = false,
     prairieMill = false,
     basaltFlank = false,
+    umbrellaPines = false,
   ) => {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
@@ -725,22 +726,27 @@ export function models(scene: T.Object3D) {
           return;
         }
         let a = k * Math.min(1, 0.55 + stock / 10) * v.built;
+        const umbrella = umbrellaPines && i % 3 !== 0;
         if (miniature) {
           add(
             i % 3 ? "stone" : "fir",
-            snow ? 0xd4eaf3 : i % 2 ? 0x318647 : 0x65b431,
+            umbrella ? 0x497f4b : snow ? 0xd4eaf3 : i % 2 ? 0x318647 : 0x65b431,
             x,
-            y + 0.98 * a,
+            y + (umbrella ? 1.4 : 0.98) * a,
             z,
-            1.42 * a,
-            1.76 * a,
-            1.4 * a,
+            (umbrella ? 1.87 : 1.42) * a,
+            (umbrella ? 0.59 : 1.76) * a,
+            (umbrella ? 1.68 : 1.4) * a,
             i,
           );
           return;
         }
-        add("pole", brown, x, y + 0.45 * a, z, 0.21 * a, a, 0.21 * a, 0, sway);
-        if (i % 3 === 0) {
+        add("pole", brown, x, y + (umbrella ? 0.67 : 0.45) * a, z, 0.21 * a, (umbrella ? 1.42 : 1) * a, 0.21 * a, 0, sway);
+        if (umbrella) {
+          // A shallow crown on the existing harvestable tree, not extra detail.
+          add("stone", 0x356b4d, x + sway, y + 1.42 * a, z, 1.87 * a, 0.59 * a, 1.68 * a, i);
+          add("stone", 0x67a451, x + 0.17 * a + sway, y + 1.63 * a, z - 0.11 * a, 1.45 * a, 0.4 * a, 1.31 * a, i + 0.4);
+        } else if (i % 3 === 0) {
           for (let j = 0; j < 3; j++)
             add(
               "fir",

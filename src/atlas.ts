@@ -107,7 +107,8 @@ export function navigation(
     lastPanelView = "",
     alertTime = 0,
     shown = -1,
-    lastCombatCheck = s.realm?.time ?? -1;
+    lastCombatCheck = s.realm?.time ?? -1,
+    resumeMap = !!s.realm;
   const atlas = $("atlas"),
     panel = $("info"),
     tags: HTMLButtonElement[] = [];
@@ -192,6 +193,7 @@ export function navigation(
       return;
     }
     const r = realm(s);
+    resumeMap = false;
     recentTrade = undefined;
     lastCombatCheck = r.time;
     r.lands[0].pop = s.people.length;
@@ -207,7 +209,16 @@ export function navigation(
     const r = s.realm;
     const battle =
       r && (warning(r) ?? r.ships.find((f) => activeOffensive(f, r.time)));
-    open(battle?.to ?? firstLandingPriorityCountdown(s)?.land.id ?? 0);
+    const sailing =
+      resumeMap && r ? r.ships.filter((fleet) => playerCrossing(fleet, r.time)) : [];
+    // Reorient only on the first opening after reload, without revealing the destination.
+    const exploration =
+      sailing.length === 1 && sailing[0].mission === "explore"
+        ? sailing[0].to
+        : undefined;
+    open(
+      battle?.to ?? firstLandingPriorityCountdown(s)?.land.id ?? exploration ?? 0,
+    );
   };
   const waters = $("waters");
   let drag = 0,
@@ -908,8 +919,9 @@ export function navigation(
             "</p>" + receipt;
         }
       } else
-        html +=
-          "<p>Envoie un navire pour découvrir ses ressources et ses habitants.</p>";
+        html += voyages.some((fleet) => fleet.mission === "explore" && fleet.to === selected)
+          ? "<p>L’île se dévoile à l’arrivée du navire.</p>"
+          : "<p>Envoie un navire pour découvrir ses ressources et ses habitants.</p>";
       if (welcome && (selected === 0 || selected === welcome.from))
         html +=
           '<p class="voyage" data-welcome-transit>Caisse de ' +
