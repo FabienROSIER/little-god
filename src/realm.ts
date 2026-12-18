@@ -1,13 +1,14 @@
 import { random, type Point, dist } from "./world.ts";
 import {
   localLife,
+  cinderField,
   townFor,
   developTown,
   settlement,
   localSeed,
   settlementGrowthLimit,
 } from "./settlement.ts";
-import { note, type State, type Person } from "./sim.ts";
+import { costs, effect, note, unlock, type State, type Person } from "./sim.ts";
 import { UNKNOWN_VOYAGE, verdictTick } from "./voyage-guide.ts";
 
 export const faithKnownIslands = 6;
@@ -1160,6 +1161,7 @@ function settle(
     )
       r.landingPriority = { land: l.id, recognizedAt: r.time };
     l.known = true;
+    if (l.kind === 5 && l.owner >= 0) townFor(s.seed, l);
     const entry = name + " découverte · " + biomes[l.kind];
     news(r, entry);
     if (f.god === 0) onExploration?.({ id: l.id, entry });
@@ -1622,6 +1624,35 @@ export function orders(s: State, id: number, founders?: FoundingCrew) {
     if (s.level === 3 && !founding.reason)
       founding.detail = "5 habitants partent. Les routes commerciales s’ouvrent au niveau 4.";
     return items;
+  }
+  const terrace = cinderField(l);
+  if (terrace?.ash && l.town) {
+    const town = l.town;
+    const rainReason = () =>
+      !l.known || !terrace.ash
+        ? "Champ indisponible"
+        : s.level < 3
+          ? "Village niveau 3"
+          : s.glory < unlock[0]
+            ? "Pluie indisponible"
+            : r.ships.some((f) => f.to === l.id && hostile(f))
+              ? "Raid en cours"
+              : s.energy < costs[0] ? "Manque d’énergie" : "";
+    items.push({
+      id: "cinder-rain",
+      title: "Dégager l’ancien champ",
+      cost: costs[0] + " énergie",
+      reason: rainReason(),
+      execute: () => {
+        const reason = rainReason();
+        if (reason) return reason;
+        s.energy -= costs[0];
+        effect(town, 0, terrace);
+        const entry = "Cendre · La pluie a dégagé l’ancien champ.";
+        news(r, entry);
+        return entry;
+      },
+    });
   }
   if (
     target &&

@@ -1,3 +1,4 @@
+import { cinderField } from "./settlement";
 import { chooseTrackedGoal, seaGoal } from "./campaign-goals";
 import { nextAscension, type AscensionMap } from "./ascension";
 import {
@@ -1479,13 +1480,32 @@ export function navigation(
       const charterExit = !battle && !zoom
         ? actions.find((a) => a.id === "ferme-comptoir" && !a.reason)
         : undefined;
+      const terrace = !battle && cinderField(l);
+      const rain = zoom ? actions.find((a) => a.id === "cinder-rain") : undefined;
+      const fieldBrief = terrace && (zoom || terrace.ash)
+        ? '<div role="region" aria-labelledby="cinder-field-title" class="cinder-field" data-cindre data-state="' +
+          (terrace.ash ? "covered" : terrace.built < 1 ? "building" : "harvest") +
+          '"><div class="cinder-field-lead"><div><h3 id="cinder-field-title">' +
+          (terrace.ash ? "Champ enfoui" : terrace.built < 1 ? "Champ en chantier" : "Champ actif") +
+          '</h3>' + (rain ? '<small class="cinder-field-intent">Récoltes locales</small>' : '') + "</div>" +
+          (rain ? orderButton(rain) : "") + "</div><p>" +
+          (terrace.ash
+            ? zoom
+              ? "Une pluie ciblée retire la cendre. Les habitants reconstruiront le champ et reprendront les récoltes."
+              : "La cendre recouvre encore la terrasse. Visite l’île pour l’examiner."
+            : terrace.built < 1
+              ? "Les habitants reconstruisent le champ."
+              : "La terrasse produit de nouveau. La récolte reste sur l’île.") +
+          "</p></div>"
+        : "";
       html =
         (visit
-          ? '<div class="visit-heading">' + heading + zoomButton + "</div>"
+          ? '<div class="visit-heading' + (terrace ? ' cinder-visit-heading' : '') + '">' + heading + zoomButton + "</div>"
           : landHeading) +
         (concession ? '<p class="income" data-action="comptoir-status" data-comptoir-status>' + concession + "</p>" : "") +
         (charterEntry ? orderButton({ ...charterEntry, title: "Voir le contrat", detail: undefined }) : "") +
         (charterExit ? orderButton({ ...charterExit, title: "Fermer le comptoir" }) : "") +
+        fieldBrief +
         colonyBrief +
         html;
       // Keep the paid founding choice above observation on short touch panels.
@@ -1563,6 +1583,7 @@ export function navigation(
           a.id.startsWith("reinforce-") ||
           a.id === "comptoir" ||
           a.id === "ferme-comptoir" ||
+          a.id === "cinder-rain" ||
           a === advisedAction ||
           a === charterOption ||
           a === keepOption ||
@@ -1613,7 +1634,9 @@ export function navigation(
         if (!old) panel.append(node);
         else if (
           old.tagName !== node.tagName ||
-          old.getAttribute("data-action") !== node.getAttribute("data-action")
+          old.getAttribute("data-action") !== node.getAttribute("data-action") ||
+          ((old.hasAttribute("data-cindre") || node.hasAttribute("data-cindre")) &&
+            old.getAttribute("data-state") !== node.getAttribute("data-state"))
         )
           old.replaceWith(node);
         else if (!old.isEqualNode(node)) {
