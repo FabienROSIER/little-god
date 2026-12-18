@@ -10,7 +10,15 @@ export const CAMPAIGN_SAVE_KEY = "little-god-v1";
 // The snapshot is specific to this document. Keep the existing on-disk format
 // and refuse to overwrite a revision written elsewhere since we last read it.
 let savedRaw: string | null | undefined;
+let campaignWritable = true;
+export function selectCampaignWriting(allowed: boolean) {
+  campaignWritable = allowed;
+}
+export function canWriteCampaign() {
+  return campaignWritable;
+}
 export function campaignChangedElsewhere() {
+  if (!campaignWritable) return false;
   try {
     return (
       savedRaw !== undefined &&
@@ -26,19 +34,19 @@ export function openCampaign(): State | null {
   savedRaw = null;
   try {
     savedRaw = localStorage.getItem(CAMPAIGN_SAVE_KEY);
-    return decode(savedRaw);
+    return decodeCampaignSnapshot(savedRaw);
   } catch {
     return null;
   }
 }
 export function load(): State | null {
   try {
-    return decode(localStorage.getItem(CAMPAIGN_SAVE_KEY));
+    return decodeCampaignSnapshot(localStorage.getItem(CAMPAIGN_SAVE_KEY));
   } catch {
     return null;
   }
 }
-function decode(raw: string | null): State | null {
+export function decodeCampaignSnapshot(raw: string | null): State | null {
   try {
     const s = JSON.parse(raw ?? "null") as State | null;
     if (!s || !validState(s)) return null;
@@ -99,15 +107,35 @@ function decode(raw: string | null): State | null {
     return null;
   }
 }
-export function save(s: State) {
+export function save(
+  s: State,
+  { keepTurningPoint = false }: { keepTurningPoint?: boolean } = {},
+) {
+  if (!campaignWritable) return false;
   try {
     if (
       savedRaw !== undefined &&
       localStorage.getItem(CAMPAIGN_SAVE_KEY) !== savedRaw
     )
       return false;
-    const raw = JSON.stringify(s);
-    localStorage.setItem(CAMPAIGN_SAVE_KEY, raw);
+    let raw = JSON.stringify(s);
+    try {
+      localStorage.setItem(CAMPAIGN_SAVE_KEY, raw);
+    } catch (error) {
+      // The optional snapshot must not prevent the original kingdom saving.
+      if (
+        keepTurningPoint ||
+        !s.turningPoint ||
+        !(error instanceof DOMException) ||
+        error.name !== "QuotaExceededError" ||
+        campaignChangedElsewhere()
+      )
+        return false;
+      const { turningPoint, ...campaign } = s;
+      raw = JSON.stringify(campaign);
+      localStorage.setItem(CAMPAIGN_SAVE_KEY, raw);
+      if (s.turningPoint === turningPoint) delete s.turningPoint;
+    }
     if (savedRaw !== undefined) savedRaw = raw;
     return true;
   } catch {

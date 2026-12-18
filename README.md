@@ -23,6 +23,12 @@ Les six maisons se répartissent en deux quartiers séparés par une prairie. Le
 - **Rangs 6 à 10** — Étendez votre influence par les colonies et les alliances. Les miracles maritimes dépensent de l’énergie et de la ferveur en préservant les 85 points nécessaires aux pouvoirs du village. Leur recharge commune dure dix secondes. Sur la capitale, utilisez les marées, la trêve ou la création d’une dixième île. Les autres miracles dépendent de la cible et de la présence d’une flotte.
 - **Royaume** affiche la progression vers cinq victoires : Territoire, Foi, Diplomatie, Commerce et Divinité. La Foi mesure l’influence sur les habitants du royaume et des autres îles : le stock de ferveur ne compte pas pour cette victoire. Après une victoire, continuez librement ou confirmez une Ascension. Elle remplace la campagne et accorde dix pièces d’or supplémentaires au prochain port par Ascension. Les records des défis restent.
 
+### Et si… ?
+
+Après une victoire, ouvre **Royaume → Et si… ?** pour revenir au moment où tu as décidé d’envoyer tes cinq premiers colons. La carte, les habitants et les stocks sont ceux du départ. Le temps commence en pause pour te laisser lire la situation. Libre à toi de fonder de nouveau, ou de garder l’équipage et poursuivre autrement. Dans le rapport Royaume, compare le premier titre de ton essai à celui de ta partie normale.
+
+Cet essai est facultatif et non sauvegardé. Il ne modifie ni le royaume gagné, ni les records, ni les Aubes. **↶ Fin** dans l’archipel ou au village ramène au menu. **Continuer** reprend le vrai royaume. Si tu recharges au milieu de l’essai, il repart au point de bifurcation. Les anciennes victoires sans départ enregistré gardent seulement les options d’Ascension habituelles.
+
 ### Observer et défendre une île
 
 Hors combat, ouvrez **Visiter l’île** dans la fiche d’une île peuplée, ou **Vue rapprochée** pour observer la capitale ou le terrain. Vous pouvez aussi toucher une seconde fois une île sélectionnée. Faites glisser le décor pour tourner autour du village. Le terrain, la mer, les personnages et le cycle lumineux utilisent les mêmes composants que la capitale. **Réserves** explique les compteurs du village et du royaume ; les réserves propres à une colonie figurent sur sa fiche. Le panneau défile verticalement.

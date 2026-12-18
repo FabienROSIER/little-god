@@ -838,6 +838,12 @@ function diplomaticVictory(r: Realm, prospectiveAlly?: number) {
   );
 }
 
+// Rehearsals use the same progress rules, but never offer an Ascension.
+const rehearsals = new WeakSet<State>();
+export function markRealmRehearsal(s: State) {
+  rehearsals.add(s);
+}
+
 function progress(s: State, r: Realm) {
   r.lands[0].pop = s.people.length;
   const { belief, colonies, reach, routes } = totals(r);
@@ -861,7 +867,11 @@ function progress(s: State, r: Realm) {
   for (const [title, ok] of victories)
     if (ok && !r.victories.includes(title)) {
       r.victories.push(title);
-      news(r, "Victoire · " + title + " ! Ascension disponible.");
+      news(
+        r,
+        "Victoire · " + title +
+          (rehearsals.has(s) ? " ! Titre de cet essai." : " ! Ascension disponible."),
+      );
     }
 }
 export type TradeReceipt = Readonly<{
