@@ -828,7 +828,7 @@ export function navigation(
             ? '<p class="income">' + (l.id ? recentTrade.atOrigin : recentTrade.atCapital) + "</p>"
             : "";
         if (l.id && !battle) {
-          const commerce = tradeReadout(r, l.id);
+          const commerce = tradeReadout(r, l.id, s.level);
           if (commerce) html += "<p>" + commerce + "</p>";
           html += receipt;
         }
