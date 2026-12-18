@@ -2,7 +2,7 @@ import * as T from "three";
 import { height } from "./world";
 import { batch } from "./models";
 import { civilSail } from "./civil-sail";
-import { boardingFigure } from "./boarding-figures";
+import { boardingFigure, boardingGuard } from "./boarding-figures";
 import { flags, resistance, hostile, type Realm, type Land } from "./realm";
 import { province } from "./province";
 import type { State } from "./sim";
@@ -420,6 +420,7 @@ export function chart(
             c,
             0.034 * Math.cos(t * 10 + i),
             k === 1,
+            k === 1 ? boardingGuard(r.time - f.arrival, Math.floor(i / 2), reduced) : 0,
           );
           if (i < 2) {
             put("pole", 0x70412a, u - 0.13, y + 0.32, v, 0.033, 0.85, 0.033);
