@@ -223,6 +223,56 @@ function archipelago(seed: number): Point[] {
   return [{ x: 0, z: 0 }, ...pattern.map(([x, z]) => ({ x, z }))];
 }
 
+/** Backfill the seeded chart only for complete pre-archipelago grids.
+ * Identity, island state and vessels keep their existing IDs and times. */
+function upgradeLegacyChart(r: Realm, seed: number) {
+  const lands = r.lands.slice(0, 9);
+  if (lands[0].x !== 0 || lands[0].z !== 0) return;
+  const cells = new Set<string>();
+  for (const { x, z } of lands) {
+    const col = Math.round(x / 10),
+      row = Math.round(z / 10);
+    if (
+      Math.abs(col) > 1 ||
+      Math.abs(row) > 1 ||
+      Math.abs(x - col * 10) > 0.8 ||
+      Math.abs(z - row * 10) > 0.8
+    )
+      return;
+    cells.add(`${col},${row}`);
+  }
+  if (cells.size !== 9) return;
+  const coords = archipelago(seed);
+  for (const [i, land] of lands.entries()) {
+    land.x = coords[i].x;
+    land.z = coords[i].z;
+  }
+}
+
+function skyIslandSite(lands: readonly Point[]): Point {
+  let best: Point = { x: 5, z: 5 },
+    clearance = -1;
+  // Keep the new shore and its marker inside the chart's safe bounds.
+  for (let x = -13.5; x <= 13.5; x += 0.5)
+    for (let z = -11.5; z <= 11.5; z += 0.5) {
+      const point = { x, z };
+      const distance = Math.min(...lands.map((land) => dist(land, point)));
+      if (distance > clearance) {
+        best = point;
+        clearance = distance;
+      }
+    }
+  return best;
+}
+
+export function upgradeSavedChart(r: Realm, seed: number) {
+  upgradeLegacyChart(r, seed);
+  const sky = r.lands[9];
+  // The earlier miracle always spawned Astrée at these coordinates.
+  if (sky?.kind === 9 && sky.x === 5 && sky.z === 5)
+    Object.assign(sky, skyIslandSite(r.lands.slice(0, 9)));
+}
+
 export function generate(seed: number, legacy = 0): Realm {
   const r: Realm = {
     war: false,
@@ -398,7 +448,12 @@ export function firstLandingPriorityCountdown(s: State) {
   if (!r || !p) return;
   const land = r.lands[p.land];
   const date = landingDeadline(p);
-  if (!land?.known || land.owner !== -1 || p.cap === undefined || date <= r.time)
+  if (
+    !land?.known ||
+    land.owner !== -1 ||
+    p.cap === undefined ||
+    date <= r.time
+  )
     return;
   return { land, ticks: date - r.time, payable: canPayFounding(s, r, p.land) };
 }
@@ -411,9 +466,12 @@ export function firstLandingPriorityText(s: State, id: number) {
   const date = landingDeadline(p);
   if (date <= r.time) return;
   const left = Math.ceil((date - r.time) / 10);
-  const duration = left > 60
-    ? Math.floor(left / 60) + " min" + (left % 60 ? " " + (left % 60) + " s" : "")
-    : left + " s";
+  const duration =
+    left > 60
+      ? Math.floor(left / 60) +
+        " min" +
+        (left % 60 ? " " + (left % 60) + " s" : "")
+      : left + " s";
   if (p.cap === undefined)
     return "Priorité de fondation au niveau 4 · expire dans " + duration + ".";
   return p.until === undefined
@@ -530,7 +588,9 @@ export function colonyDefenseAdvice(
   r: Realm,
   f: Fleet,
   actions: readonly Order[],
-): { action?: "build" | "defend" | "grace" | "shield"; text: string } | undefined {
+):
+  | { action?: "build" | "defend" | "grace" | "shield"; text: string }
+  | undefined {
   if (
     !l.id ||
     !l.known ||
@@ -610,13 +670,16 @@ export function offensiveOrderWarning(r: Realm, target: Land) {
   );
   const mayHaveUnknownLoss = r.lands.some((land) => !land.known);
   const local = localLoss ? "−" + localLoss + " ici" : "";
-  const elsewhere = otherLoss || mayHaveUnknownLoss
-    ? "jusqu’à −" + assaultElsewherePenalty + " ailleurs"
-    : "";
+  const elsewhere =
+    otherLoss || mayHaveUnknownLoss
+      ? "jusqu’à −" + assaultElsewherePenalty + " ailleurs"
+      : "";
   const influence = [local, elsewhere].filter(Boolean).join(" et ");
   return [
-    "Départ : " + (r.war ? "guerre déjà ouverte" : "guerre ouverte") +
-      (influence ? ", influence " + influence : ", aucune influence à perdre") + ".",
+    "Départ : " +
+      (r.war ? "guerre déjà ouverte" : "guerre ouverte") +
+      (influence ? ", influence " + influence : ", aucune influence à perdre") +
+      ".",
     "Victoire : les rivaux se fortifient.",
     "Rappel avant l’arrivée : moitié bois/vivres ; n’annule ni la guerre ni la perte d’influence.",
   ].join("\n");
@@ -1568,8 +1631,7 @@ export function orders(s: State, id: number) {
           town: undefined,
           workshop: false,
           id: 9,
-          x: 5,
-          z: 5,
+          ...skyIslandSite(r.lands),
           kind: 9,
           name: "Astrée",
           owner: -1,

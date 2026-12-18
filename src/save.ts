@@ -2,6 +2,7 @@ import {
   colonyRecoveryStock,
   sanitizeLandingPriority,
   SUPPORT_CREW,
+  upgradeSavedChart,
   validRealm,
 } from "./realm.ts";
 import { VILLAGE_RETURN, type State } from "./sim.ts";
@@ -43,6 +44,7 @@ function decode(raw: string | null): State | null {
     if (!s || !validState(s)) return null;
     if (s.realm && !validRealm(s.realm)) delete s.realm;
     if (s.realm) {
+      upgradeSavedChart(s.realm, s.seed);
       sanitizeLandingPriority(s.realm);
       for (const l of s.realm.lands) {
         if (
