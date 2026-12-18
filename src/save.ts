@@ -5,10 +5,41 @@ import {
   validRealm,
 } from "./realm.ts";
 import { VILLAGE_RETURN, type State } from "./sim.ts";
-const key = "little-god-v1";
+export const CAMPAIGN_SAVE_KEY = "little-god-v1";
+// The snapshot is specific to this document. Keep the existing on-disk format
+// and refuse to overwrite a revision written elsewhere since we last read it.
+let savedRaw: string | null | undefined;
+export function campaignChangedElsewhere() {
+  try {
+    return (
+      savedRaw !== undefined &&
+      localStorage.getItem(CAMPAIGN_SAVE_KEY) !== savedRaw
+    );
+  } catch {
+    return false;
+  }
+}
+// App entry point. The lower-level load/save helpers can also be used for
+// importing, validating or replaying a snapshot without an open document.
+export function openCampaign(): State | null {
+  savedRaw = null;
+  try {
+    savedRaw = localStorage.getItem(CAMPAIGN_SAVE_KEY);
+    return decode(savedRaw);
+  } catch {
+    return null;
+  }
+}
 export function load(): State | null {
   try {
-    const s = JSON.parse(localStorage.getItem(key) ?? "null") as State | null;
+    return decode(localStorage.getItem(CAMPAIGN_SAVE_KEY));
+  } catch {
+    return null;
+  }
+}
+function decode(raw: string | null): State | null {
+  try {
+    const s = JSON.parse(raw ?? "null") as State | null;
     if (!s || !validState(s)) return null;
     if (s.realm && !validRealm(s.realm)) delete s.realm;
     if (s.realm) {
@@ -68,7 +99,14 @@ export function load(): State | null {
 }
 export function save(s: State) {
   try {
-    localStorage.setItem(key, JSON.stringify(s));
+    if (
+      savedRaw !== undefined &&
+      localStorage.getItem(CAMPAIGN_SAVE_KEY) !== savedRaw
+    )
+      return false;
+    const raw = JSON.stringify(s);
+    localStorage.setItem(CAMPAIGN_SAVE_KEY, raw);
+    if (savedRaw !== undefined) savedRaw = raw;
     return true;
   } catch {
     return false;

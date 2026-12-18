@@ -120,11 +120,13 @@ export function localLife(seed: number, r: Realm) {
     s.stone = Math.min(180, s.stone);
   }
 }
+export const settlementGrowthLimit = (fort: number) => 12 + 8 * fort;
+
 export function developTown(seed: number, l: Land) {
   const s = townFor(seed, l);
   const homes = s.sites.filter((b) => b.kind === "Maison");
   const capacity = homes.filter((h) => h.built === 1).length * 8;
-  const limit = 12 + 8 * l.fort;
+  const limit = settlementGrowthLimit(l.fort);
   if (
     l.pop >= capacity - 2 &&
     capacity < limit &&

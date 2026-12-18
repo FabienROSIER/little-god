@@ -75,8 +75,10 @@ export function chart(
     c: number,
     size: number,
     wake: boolean,
-    appui: boolean,
+    kind: "appui" | "galley" | "civil",
   ) {
+    const appui = kind === "appui",
+      rowed = kind === "galley";
     const y = size * (0.18 + Math.sin(t * 3 + x) * 0.035);
     put("stone", 0x663525, x, y, z, 0.77 * size, 0.52 * size, 1.86 * size, yaw);
     const forwardX = appui ? Math.sin(yaw) * size : 0,
@@ -87,20 +89,20 @@ export function chart(
       "pole",
       0x663525,
       mastX,
-      y + (appui ? 0.76 : 0.83) * size,
+      y + (appui ? 0.76 : rowed ? 0.59 : 0.83) * size,
       mastZ,
       0.08 * size,
-      (appui ? 1.5 : 1.68) * size,
+      (appui ? 1.5 : rowed ? 1.15 : 1.68) * size,
       0.08 * size,
     );
     put(
       "box",
-      0xfff5cc,
+      rowed ? c : 0xfff5cc,
       mastX,
-      y + (appui ? 0.9 : 0.95) * size,
+      y + (appui ? 0.9 : rowed ? 0.7 : 0.95) * size,
       mastZ,
-      (appui ? 0.83 : 0.95) * size,
-      (appui ? 0.98 : 1.04) * size,
+      (appui ? 0.83 : rowed ? 1.06 : 0.95) * size,
+      (appui ? 0.98 : rowed ? 0.57 : 1.04) * size,
       0.14 * size,
       yaw + 0.48,
     );
@@ -131,6 +133,21 @@ export function chart(
         0.14 * size,
         yaw + 0.48,
       );
+    } else if (rowed) {
+      // Reassign the civil trim boxes to a pair of oars. The hull, path,
+      // and renderer budgets are identical; the silhouette signals a fight.
+      for (const side of [-1, 1])
+        put(
+          "box",
+          0xe9c69a,
+          x + side * 0.65 * size * Math.cos(yaw),
+          y + 0.21 * size,
+          z - side * 0.65 * size * Math.sin(yaw),
+          0.78 * size,
+          0.13 * size,
+          0.18 * size,
+          yaw - side * 0.24,
+        );
     } else {
       put(
         "box",
@@ -330,7 +347,7 @@ export function chart(
         flags[f.god],
         zoom ? 0.52 : 1.18,
         !guide.length,
-        f.mission === "support",
+        f.mission === "support" ? "appui" : hostile(f) ? "galley" : "civil",
       );
       if (hostile(f) && (!zoom || b.id === selected)) {
         const cx = horizontal(b),
