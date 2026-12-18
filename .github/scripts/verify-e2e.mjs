@@ -3,8 +3,10 @@ import { appendFileSync, readFileSync } from "node:fs";
 
 const [mode, file] = process.argv.slice(2);
 const env = process.env;
+const shardCount = 4;
 const checkedSite = {
   run: env.GITHUB_RUN_ID,
+  attempt: env.GITHUB_RUN_ATTEMPT,
   sha: env.GITHUB_SHA,
   hash: env.DIST_HASH,
 };
@@ -28,6 +30,7 @@ function collect(report, requirePass) {
           assert.equal(test.status, "expected", `Test did not pass: ${id}`);
           assert.equal(test.results.length, 1, `Unexpected retry or no run: ${id}`);
           assert.equal(test.results[0].status, "passed", `Test did not pass its only run: ${id}`);
+          assert.equal(test.results[0].retry, 0, `Unexpected retry: ${id}`);
         }
         return id;
       })),
@@ -39,6 +42,7 @@ function collect(report, requirePass) {
   assert.equal(report.config.webServer?.url, expectedPreview, "Tests must serve the local dist");
   assert.ok(report.config.filteredProjects.length > 0, "No project selected");
   assert.ok(report.config.filteredProjects.every(p => p.use.baseURL === expectedPreview), "A project tests a different site");
+  assert.ok(report.config.filteredProjects.every(p => p.retries === 0), "Test retries must remain disabled");
   return testIds(walk(report.suites));
 }
 
@@ -46,37 +50,39 @@ function output(name, value) {
   appendFileSync(env.GITHUB_OUTPUT, `${name}=${JSON.stringify(value)}\n`);
 }
 
+assert.match(checkedSite.run ?? "", /^\d+$/);
+assert.match(checkedSite.attempt ?? "", /^[1-9]\d*$/);
+assert.match(checkedSite.sha ?? "", /^[0-9a-f]{40}$/);
+assert.match(checkedSite.hash ?? "", /^[0-9a-f]{64}$/);
+
 if (mode === "inventory") {
   const report = JSON.parse(readFileSync(file, "utf8"));
   assert.ok(!report.config.shard, "Expected the full unsharded inventory");
   const ids = collect(report, false);
   console.log(`Collected ${ids.length} exact test IDs`);
-  output("inventory", ids);
+  output("inventory", { ...checkedSite, ids });
+} else if (mode === "shard") {
+  const report = JSON.parse(readFileSync(file, "utf8"));
+  const shard = Number(env.SHARD);
+  assert.ok(Number.isInteger(shard) && shard >= 1 && shard <= shardCount, "Unexpected shard");
+  assert.deepEqual(report.config.shard, { current: shard, total: shardCount });
+  const ids = collect(report, true);
+  assert.equal(report.stats.expected, ids.length, "Not all listed tests passed");
+  for (const field of ["flaky", "unexpected", "skipped"])
+    assert.equal(report.stats[field], 0, `Unexpected test count for ${field}`);
+  console.log(`Shard ${shard}/${shardCount} passed ${ids.length} tests on ${checkedSite.hash}`);
+  output("proof", { ...checkedSite, shard, total: shardCount, ids });
+} else if (mode === "gate") {
+  const { ids: listed, ...inventorySite } = JSON.parse(env.INVENTORY);
+  assert.deepEqual(inventorySite, checkedSite, "Stale inventory or different site");
+  const inventory = testIds(listed);
+  const shards = Array.from({ length: shardCount }, (_, i) => i + 1).map(shard => {
+    const { ids, ...site } = JSON.parse(env[`BROWSER_PROOF_${shard}`]);
+    assert.deepEqual(site, { ...checkedSite, shard, total: shardCount }, "Stale proof or different site");
+    return testIds(ids);
+  });
+  assert.deepEqual(testIds(shards.flat()), inventory, "Shards do not cover the full suite exactly");
+  console.log(`All ${shardCount} shards passed: ${shards.map(ids => ids.length).join(" + ")} = ${inventory.length} tests, dist ${checkedSite.hash}`);
 } else {
-  assert.match(checkedSite.run ?? "", /^\d+$/);
-  assert.match(checkedSite.sha ?? "", /^[0-9a-f]{40}$/);
-  assert.match(checkedSite.hash ?? "", /^[0-9a-f]{64}$/);
-  if (mode === "shard") {
-    const report = JSON.parse(readFileSync(file, "utf8"));
-    const shard = Number(env.SHARD);
-    assert.ok(shard === 1 || shard === 2, "Unexpected shard");
-    assert.deepEqual(report.config.shard, { current: shard, total: 2 });
-    const ids = collect(report, true);
-    assert.equal(report.stats.expected, ids.length, "Not all listed tests passed");
-    for (const field of ["flaky", "unexpected", "skipped"])
-      assert.equal(report.stats[field], 0, `Unexpected test count for ${field}`);
-    console.log(`Shard ${shard}/2 passed ${ids.length} tests on ${checkedSite.hash}`);
-    output("proof", { ...checkedSite, shard, ids });
-  } else if (mode === "gate") {
-    const inventory = testIds(JSON.parse(env.INVENTORY));
-    const shards = [1, 2].map(shard => {
-      const { ids, ...site } = JSON.parse(env[`BROWSER_PROOF_${shard}`]);
-      assert.deepEqual(site, { ...checkedSite, shard }, "Stale proof or different site");
-      return testIds(ids);
-    });
-    assert.deepEqual(testIds(shards.flat()), inventory, "Shards do not cover the full suite exactly");
-    console.log(`Both shards passed: ${shards.map(ids => ids.length).join(" + ")} = ${inventory.length} tests, dist ${checkedSite.hash}`);
-  } else {
-    throw new Error(`Unknown verification mode: ${mode}`);
-  }
+  throw new Error(`Unknown verification mode: ${mode}`);
 }

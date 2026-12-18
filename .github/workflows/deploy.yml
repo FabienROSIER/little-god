@@ -36,14 +36,6 @@ jobs:
       - run: npm test
       - name: Typecheck and build once
         run: npm run build
-      - name: Record the full Playwright inventory
-        id: inventory
-        env:
-          PUBLIC_URL: ''
-          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/little-god-inventory.json
-        run: |
-          npm run e2e -- --list --forbid-only --reporter=json
-          node .github/scripts/verify-e2e.mjs inventory "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - name: Fingerprint the exact site
         id: bundle
         run: |
@@ -55,13 +47,21 @@ jobs:
           tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --hard-dereference -C dist -cf "$archive" .
           digest=$(sha256sum "$archive")
           printf 'dist_hash=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Record the full Playwright inventory
+        id: inventory
+        env:
+          PUBLIC_URL: ''
+          DIST_HASH: ${{ steps.bundle.outputs.dist_hash }}
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/little-god-inventory.json
+        run: |
+          npm run e2e -- --list --forbid-only --reporter=json
+          node .github/scripts/verify-e2e.mjs inventory "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - uses: actions/upload-artifact@v4
         with:
-          # Stable on re-run failed jobs, even when prepare is not repeated.
-          name: little-god-dist-${{ github.run_id }}
+          # Every proof is bound to this run attempt. Retry all jobs together.
+          name: little-god-dist-${{ github.run_id }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/little-god-dist.tar
           if-no-files-found: error
-          overwrite: true
 
   browser_1:
     needs: prepare
@@ -83,20 +83,45 @@ jobs:
       shard: 2
       dist_hash: ${{ needs.prepare.outputs.dist_hash }}
 
+  browser_3:
+    needs: prepare
+    uses: ./.github/workflows/browser-check.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      shard: 3
+      dist_hash: ${{ needs.prepare.outputs.dist_hash }}
+
+  browser_4:
+    needs: prepare
+    uses: ./.github/workflows/browser-check.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      shard: 4
+      dist_hash: ${{ needs.prepare.outputs.dist_hash }}
+
   # Preserve the existing required "build" check, including on failure or cancellation.
   build:
     if: ${{ always() }}
-    needs: [prepare, browser_1, browser_2]
+    needs: [prepare, browser_1, browser_2, browser_3, browser_4]
+    outputs:
+      verified_attempt: ${{ steps.gate.outputs.attempt }}
+      verified_dist_hash: ${{ steps.gate.outputs.dist_hash }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require preparation and both browser jobs
+      - name: Require preparation and all four browser jobs
         env:
           PREPARE: ${{ needs.prepare.result }}
           BROWSER_1: ${{ needs.browser_1.result }}
           BROWSER_2: ${{ needs.browser_2.result }}
+          BROWSER_3: ${{ needs.browser_3.result }}
+          BROWSER_4: ${{ needs.browser_4.result }}
         run: |
-          test "$PREPARE" = success && test "$BROWSER_1" = success && test "$BROWSER_2" = success
+          test "$PREPARE" = success && test "$BROWSER_1" = success && test "$BROWSER_2" = success && test "$BROWSER_3" = success && test "$BROWSER_4" = success
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -104,44 +129,105 @@ jobs:
         with:
           node-version: 22
       - name: Verify the exact partition and the tested site hash
+        id: gate
         env:
           DIST_HASH: ${{ needs.prepare.outputs.dist_hash }}
           INVENTORY: ${{ needs.prepare.outputs.inventory }}
           BROWSER_PROOF_1: ${{ needs.browser_1.outputs.proof }}
           BROWSER_PROOF_2: ${{ needs.browser_2.outputs.proof }}
-        run: node .github/scripts/verify-e2e.mjs gate
+          BROWSER_PROOF_3: ${{ needs.browser_3.outputs.proof }}
+          BROWSER_PROOF_4: ${{ needs.browser_4.outputs.proof }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node .github/scripts/verify-e2e.mjs gate &&
+            printf 'attempt=%s\ndist_hash=%s\n' "$GITHUB_RUN_ATTEMPT" "$DIST_HASH" >> "$GITHUB_OUTPUT"
 
   deploy:
-    if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    if: github.ref == 'refs/heads/main' && needs.build.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: [prepare, build]
+    needs: [build]
     permissions:
       actions: read
       pages: write
       id-token: write
     steps:
+      - name: Select the site from the successful check
+        id: verified
+        env:
+          CHECKED_ATTEMPT: ${{ needs.build.outputs.verified_attempt }}
+          DIST_HASH: ${{ needs.build.outputs.verified_dist_hash }}
+        run: |
+          [[ "$CHECKED_ATTEMPT" =~ ^[1-9][0-9]{0,5}$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,5}$ ]]
+          [[ "$DIST_HASH" =~ ^[0-9a-f]{64}$ ]]
+          (( CHECKED_ATTEMPT <= GITHUB_RUN_ATTEMPT ))
+          printf 'name=little-god-dist-%s-a%s\n' "$GITHUB_RUN_ID" "$CHECKED_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          name: little-god-dist-${{ github.run_id }}
+          name: ${{ steps.verified.outputs.name }}
           path: ${{ runner.temp }}
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
       - name: Restore only the tested site
         env:
-          DIST_HASH: ${{ needs.prepare.outputs.dist_hash }}
+          DIST_HASH: ${{ needs.build.outputs.verified_dist_hash }}
         run: |
           archive="$RUNNER_TEMP/little-god-dist.tar"
           printf '%s  %s\n' "$DIST_HASH" "$archive" | sha256sum --strict -c -
           mkdir dist
           tar -xf "$archive" -C dist
       - uses: actions/upload-pages-artifact@v3
+        id: pages_upload
         with:
-          # A deploy-only retry makes a new Pages artifact from the tested, unchanged dist.
+          # Keep the Pages artifact unique per full workflow attempt.
           name: github-pages-${{ github.run_attempt }}
           path: ./dist
+      - name: Wait for this attempt's Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_ARTIFACT_ID: ${{ steps.pages_upload.outputs.artifact_id }}
+          PAGE_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+        run: |
+          [[ "$PAGE_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$PAGE_ARTIFACT_NAME"
+          deadline=$((SECONDS + 45))
+          while (( SECONDS < deadline )); do
+            if response=$(timeout 6s gh api "$endpoint") &&
+                jq -e --arg id "$PAGE_ARTIFACT_ID" --arg name "$PAGE_ARTIFACT_NAME" \
+                  --arg run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" '
+                    [.artifacts[] | select(.name == $name)] |
+                    length == 1 and
+                    (.[0] | (.id | tostring) == $id and .expired == false and
+                    (.workflow_run.id | tostring) == $run and
+                    .workflow_run.head_sha == $sha)
+                  ' >/dev/null <<<"$response"; then
+              echo "Pages artifact $PAGE_ARTIFACT_ID indexed for $GITHUB_SHA"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::This attempt’s Pages artifact did not become visible"
+          exit 1
+      - name: Confirm the Pages artifact in the deployment artifact service
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.pages_upload.outputs.artifact_id }}
+          path: ${{ runner.temp }}/exact-pages-package
+          merge-multiple: true
+      - name: Confirm the Pages package matches the tested dist
+        env:
+          DIST_HASH: ${{ needs.build.outputs.verified_dist_hash }}
+        run: |
+          archive="$RUNNER_TEMP/exact-pages-package/artifact.tar"
+          test -s "$archive"
+          checked="$RUNNER_TEMP/checked-pages"
+          mkdir "$checked"
+          tar -xf "$archive" -C "$checked"
+          digest=$(tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --hard-dereference -C "$checked" -cf - . | sha256sum)
+          test "${digest%% *}" = "$DIST_HASH"
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

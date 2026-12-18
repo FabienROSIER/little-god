@@ -33,7 +33,7 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: little-god-dist-${{ github.run_id }}
+          name: little-god-dist-${{ github.run_id }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}
           # The REST path names the original run, not the current attempt.
           github-token: ${{ github.token }}
@@ -53,7 +53,7 @@ jobs:
           SHARD: ${{ inputs.shard }}
           PUBLIC_URL: ''
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/little-god-result.json
-        run: npm run e2e -- --shard="$SHARD/2" --workers=1 --retries=0 --forbid-only --reporter=dot,json
+        run: npm run e2e -- --shard="$SHARD/4" --workers=1 --retries=0 --forbid-only --reporter=dot,json
       - name: Attest the real results and that dist stayed byte-identical
         id: proof
         env:
