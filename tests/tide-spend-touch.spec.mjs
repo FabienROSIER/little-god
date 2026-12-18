@@ -53,6 +53,16 @@ async function touchPanel(page, button, onReach) {
           Math.max(30, Math.abs(area.y - (top + bottom) / 2)),
         ) / 7;
       const point = { x: Math.round(x + width / 2), y: Math.round(start) };
+      // A fling can move a different purchase under the old coordinates.
+      // Let the browser finish the real scroll before measuring the next hit.
+      await page.locator("#info").evaluate((panel) => {
+        globalThis.__tideScrollFinished = false;
+        panel.addEventListener(
+          "scrollend",
+          () => { globalThis.__tideScrollFinished = true; },
+          { once: true },
+        );
+      });
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchStart",
         touchPoints: [point],
@@ -68,6 +78,9 @@ async function touchPanel(page, button, onReach) {
         type: "touchEnd",
         touchPoints: [],
       });
+      await page.waitForFunction(
+        () => globalThis.__tideScrollFinished, null, { timeout: 5000 },
+      );
     }
     throw new Error(
       "Action non touchable après défilement natif : " +

@@ -517,6 +517,19 @@ export function pactCancelsFleet(r: Realm, f: Fleet, rival: number) {
       (f.god === 0 && r.lands[f.to].owner === rival))
   );
 }
+/** A known port can sell a route even while a raid contests its title. */
+export function routeOpeningRisk(r: Realm, l: Land, fleet?: Fleet) {
+  if (
+    !fleet || !l.known || !l.id || l.route ||
+    !(l.owner === 0 || allied(r, l)) ||
+    fleet.to !== l.id || fleet.mission !== "raid" ||
+    fleet.god <= 0 || fleet.god === l.owner ||
+    (l.owner === 0 && r.pacts.includes(fleet.god)) ||
+    fleet.start > r.time || verdictTick(fleet) <= r.time ||
+    !r.ships.includes(fleet)
+  ) return;
+  return { cargo: cargo[l.kind], atRisk: !resistance(l, r, fleet).repelled };
+}
 export function warning(r: Realm) {
   return r.ships.find((f) => f.mission === "raid" && r.lands[f.to].owner === 0);
 }
@@ -816,6 +829,15 @@ function turnSupport(r: Realm, ship: Fleet) {
   team.returning = true;
 }
 
+function diplomaticVictory(r: Realm, prospectiveAlly?: number) {
+  const hasPact = (land: Land) =>
+    allied(r, land) || land.owner === prospectiveAlly;
+  return (
+    new Set(r.lands.filter(hasPact).map((land) => land.owner)).size >= 2 &&
+    r.lands.every((land) => land.owner <= 0 || hasPact(land))
+  );
+}
+
 function progress(s: State, r: Realm) {
   r.lands[0].pop = s.people.length;
   const { belief, colonies, reach, routes } = totals(r);
@@ -832,11 +854,7 @@ function progress(s: State, r: Realm) {
       belief >= 80 &&
         r.lands.filter((l) => l.known).length >= faithKnownIslands,
     ],
-    [
-      "Diplomatie",
-      new Set(r.lands.filter((l) => allied(r, l)).map((l) => l.owner)).size >=
-        2 && r.lands.every((l) => l.owner <= 0 || allied(r, l)),
-    ],
+    ["Diplomatie", diplomaticVictory(r)],
     ["Commerce", routes >= 5 && r.earned >= 360],
     ["Divinité", r.rank === 10 && r.rituals >= 10],
   ];
@@ -1300,13 +1318,18 @@ export function orders(s: State, id: number) {
     );
   }
   if (!l.known) {
-    add(
+    const exploration = add(
       "explore",
       "Explorer",
       { wood: 4, food: 4 },
       () => sail(r, 0, id, "explore"),
       busy ? "Navire en route" : "",
     );
+    // The full-second civil landing can add at most one second. A stable
+    // estimate is easier to read before committing than a flickering number.
+    if (!exploration.reason)
+      exploration.detail =
+        "Traversée ≈ " + Math.ceil(crossingTicks(r, 0, id) / 10) + " s de jeu";
     return items;
   }
   if (l.owner === -1) {
@@ -1509,7 +1532,7 @@ export function orders(s: State, id: number) {
               : "",
         );
     }
-    add(
+    const attachment = add(
       "unite",
       "Rattachement pacifique",
       { gold: 18 },
@@ -1526,6 +1549,30 @@ export function orders(s: State, id: number) {
             ? "100 % d’influence"
             : "",
     );
+    // Only disclose a last sovereign port on a fully revealed chart.
+    const pact = items.find((o) => o.id === "pact");
+    if (
+      pact &&
+      !pact.reason &&
+      !attachment.reason &&
+      !r.victories.includes("Diplomatie") &&
+      r.lands.every((land) => land.known)
+    ) {
+      const living = new Set(
+        r.lands.filter((land) => land.owner > 0).map((land) => land.owner),
+      );
+      if (
+        living.size === 2 &&
+        diplomaticVictory(r, l.owner) &&
+        r.lands.filter((land) => land.owner === l.owner).length === 1
+      ) {
+        pact.detail = "Victoire Diplomatie";
+        attachment.detail =
+          "Dernier port de " +
+          gods[l.owner] +
+          " : une seule divinité étrangère restera.";
+      }
+    }
     if (!friend) {
       const attack = add(
         "attack",

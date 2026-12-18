@@ -119,6 +119,33 @@ for (const viewport of [
         await expect(
           panel.getByRole("heading", { name: "Chemins de victoire" }),
         ).toHaveCount(0);
+        const report = page.locator("#report");
+        const button = await report.boundingBox();
+        const start = {
+          x: button.x + button.width / 2,
+          y: button.y + button.height / 2,
+        };
+        // Ending a drag on the button is not a tap.
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [start],
+        });
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: start.x + 24, y: start.y }],
+        });
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+        const heading = panel.getByRole("heading", {
+          name: "Chemins de victoire",
+        });
+        await expect(heading).toHaveCount(0);
+        await report.press("Enter");
+        await expect(heading).toBeVisible();
+        await report.click();
+        await expect(heading).toHaveCount(0);
       } finally {
         await page.close();
       }

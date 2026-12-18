@@ -21,6 +21,7 @@ import {
   firstLandingPriorityText,
   risk,
   resistance,
+  routeOpeningRisk,
   offensiveOrderWarning,
   might,
   flags,
@@ -75,12 +76,23 @@ const color = (n: number) =>
   "#" + (flags[n] ?? 0xdae7de).toString(16).padStart(6, "0");
 const seconds = (n: number) => Math.max(0, Math.ceil(n / 10)) + " s";
 export const atlasBalanceLabels = [
-  "Habitants", "Vivres", "Bois", "Pierre", "Or", "Énergie", "Ferveur",
+  "Habitants",
+  "Vivres",
+  "Bois",
+  "Pierre",
+  "Or",
+  "Énergie",
+  "Ferveur",
 ] as const;
 function atlasBalances(s: State, r: Realm) {
   return [
-    s.people.length, s.food, s.wood, s.stone, r.gold,
-    Math.floor(s.energy), Math.floor(s.glory),
+    s.people.length,
+    s.food,
+    s.wood,
+    s.stone,
+    r.gold,
+    Math.floor(s.energy),
+    Math.floor(s.glory),
   ];
 }
 export function navigation(
@@ -118,21 +130,29 @@ export function navigation(
   const active = () => !atlas.hidden;
   $("balance").onclick = () => {
     if (!active() || !s.realm) return;
-    const [people, food, wood, stone, gold, energy, fervor] = atlasBalances(s, s.realm);
-    controls.modal("Réserves de l’archipel", [
-      "Village de départ",
-      "Habitants : " + people + " · travail et équipages.",
-      "Vivres : " + food + " · repas et expéditions.",
-      "Bois : " + wood + " · chantiers et départs.",
-      "Pierre : " + stone + " · constructions.",
-      "Les réserves locales sont dans la fiche de chaque île connue.",
-      "",
-      "Royaume",
-      "Or : " + gold + " · ordres maritimes.",
-      "Énergie : " + energy + " / 100 · lancer un miracle.",
-      "Ferveur : " + fervor + " · débloque des miracles et paie certains actes.",
-      "La Foi n’est pas une réserve. Elle mesure l’adhésion des îles.",
-    ].join("\n"));
+    const [people, food, wood, stone, gold, energy, fervor] = atlasBalances(
+      s,
+      s.realm,
+    );
+    controls.modal(
+      "Réserves de l’archipel",
+      [
+        "Village de départ",
+        "Habitants : " + people + " · travail et équipages.",
+        "Vivres : " + food + " · repas et expéditions.",
+        "Bois : " + wood + " · chantiers et départs.",
+        "Pierre : " + stone + " · constructions.",
+        "Les réserves locales sont dans la fiche de chaque île connue.",
+        "",
+        "Royaume",
+        "Or : " + gold + " · ordres maritimes.",
+        "Énergie : " + energy + " / 100 · lancer un miracle.",
+        "Ferveur : " +
+          fervor +
+          " · débloque des miracles et paie certains actes.",
+        "La Foi n’est pas une réserve. Elle mesure l’adhésion des îles.",
+      ].join("\n"),
+    );
   };
   let recentTrade:
     | { from: number; time: number; atCapital: string; atOrigin: string }
@@ -147,13 +167,17 @@ export function navigation(
       receipt.glory && `+${receipt.glory} ferveur`,
     ].filter(Boolean);
     const safeText = (name: string) =>
-      name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      name
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
     const gain = amounts.join(" · ");
     recentTrade = {
       from: receipt.from,
       time: s.realm.time,
       atCapital: "Caisse reçue · " + safeText(receipt.name) + " : " + gain,
-      atOrigin: "Caisse livrée à " + safeText(s.realm.lands[0].name) + " : " + gain,
+      atOrigin:
+        "Caisse livrée à " + safeText(s.realm.lands[0].name) + " : " + gain,
     };
   }
   let verdict: { entry: string; until?: number } | undefined;
@@ -223,14 +247,19 @@ export function navigation(
     const battle =
       r && (warning(r) ?? r.ships.find((f) => activeOffensive(f, r.time)));
     const sailing =
-      resumeMap && r ? r.ships.filter((fleet) => playerCrossing(fleet, r.time)) : [];
+      resumeMap && r
+        ? r.ships.filter((fleet) => playerCrossing(fleet, r.time))
+        : [];
     // Reorient only on the first opening after reload, without revealing the destination.
     const exploration =
       sailing.length === 1 && sailing[0].mission === "explore"
         ? sailing[0].to
         : undefined;
     open(
-      battle?.to ?? firstLandingPriorityCountdown(s)?.land.id ?? exploration ?? 0,
+      battle?.to ??
+        firstLandingPriorityCountdown(s)?.land.id ??
+        exploration ??
+        0,
     );
   };
   const waters = $("waters");
@@ -286,13 +315,65 @@ export function navigation(
     controls.faster();
     update();
   };
-  $("report").onclick = () => {
+  const report = $("report");
+  const toggleReport = () => {
     zoom = false;
     tab = tab === "realm" ? "land" : "realm";
     last = "";
     panel.scrollTop = 0;
     update();
   };
+  report.onclick = toggleReport;
+  // A tap on this separate toolbar button should work during the panel's
+  // inertial scrolling, when Chromium can suppress the synthesized click.
+  let reportTouch: Touch | undefined;
+  report.addEventListener(
+    "touchstart",
+    (event) => {
+      reportTouch =
+        event.touches.length === 1 ? event.changedTouches[0] : undefined;
+    },
+    { passive: true },
+  );
+  const movedOffReport = (touch: Touch) =>
+    !reportTouch ||
+    touch.identifier !== reportTouch.identifier ||
+    Math.hypot(
+      touch.clientX - reportTouch.clientX,
+      touch.clientY - reportTouch.clientY,
+    ) > 10;
+  report.addEventListener(
+    "touchmove",
+    (event) => {
+      if (event.touches.length !== 1 || movedOffReport(event.changedTouches[0]))
+        reportTouch = undefined;
+    },
+    { passive: true },
+  );
+  report.addEventListener(
+    "touchcancel",
+    () => {
+      reportTouch = undefined;
+    },
+    { passive: true },
+  );
+  report.addEventListener(
+    "touchend",
+    (event) => {
+      const touch = event.changedTouches[0];
+      const valid =
+        event.touches.length === 0 &&
+        !movedOffReport(touch) &&
+        report.contains(
+          document.elementFromPoint(touch.clientX, touch.clientY),
+        );
+      reportTouch = undefined;
+      if (!valid || !event.cancelable) return;
+      event.preventDefault();
+      toggleReport();
+    },
+    { passive: false },
+  );
   $("dispatch").onclick = () => {
     const f = warning(s.realm!);
     if (f) select(f.to);
@@ -338,7 +419,9 @@ export function navigation(
     };
     const cancelledOffensive =
       key === "pact" &&
-      r.ships.find((f) => f.god === 0 && pactCancelsFleet(r, f, r.lands[island].owner));
+      r.ships.find(
+        (f) => f.god === 0 && pactCancelsFleet(r, f, r.lands[island].owner),
+      );
     if (cancelledOffensive || ["break", "attack", "settle"].includes(key)) {
       const support =
         key === "attack"
@@ -384,7 +467,8 @@ export function navigation(
               support.food +
               " vivres locaux."
             : "") +
-          "\n" + offensiveOrderWarning(r, r.lands[island]),
+          "\n" +
+          offensiveOrderWarning(r, r.lands[island]),
         break:
           "La rupture annule les routes avec cet allié et efface ton influence chez lui." +
           (endsSupport
@@ -470,12 +554,16 @@ export function navigation(
         const same = choice === "same";
         controls.modal(
           "Ascension",
-          (same ? "Même carte d’origine, nouveau village." : "Nouvel archipel, nouveau village.") +
+          (same
+            ? "Même carte d’origine, nouveau village."
+            : "Nouvel archipel, nouveau village.") +
             "\nConfirmer efface l’unique sauvegarde de campagne." +
             "\n+10 or à l’ouverture du port par ascension. Records, Aubes et réglages conservés.",
           [
             [
-              same ? "Confirmer la revanche" : "Recommencer avec la bénédiction",
+              same
+                ? "Confirmer la revanche"
+                : "Recommencer avec la bénédiction",
               () => {
                 const next = nextAscension(
                   s,
@@ -501,7 +589,19 @@ export function navigation(
       );
     } else click(k);
   };
+  let frozenLayout: string | undefined;
+  const invalidateMap = () => {
+    frozenLayout = undefined;
+  };
+  document.addEventListener("visibilitychange", invalidateMap);
+  window.addEventListener("pageshow", invalidateMap);
+  window.addEventListener("resize", invalidateMap);
+  game.renderer.domElement.addEventListener(
+    "webglcontextrestored",
+    invalidateMap,
+  );
   function update() {
+    invalidateMap();
     const r = s.realm;
     const at = r?.time ?? -1,
       danger = r && warning(r),
@@ -545,7 +645,10 @@ export function navigation(
               : "Archipel",
     );
     port.classList.toggle("danger", !!danger);
-    port.toggleAttribute("data-foundation-ready", !!priority?.payable && !danger && !combat);
+    port.toggleAttribute(
+      "data-foundation-ready",
+      !!priority?.payable && !danger && !combat,
+    );
     if (combat) {
       port.dataset.combat = remaining;
       port.dataset.combatAt = destination;
@@ -587,11 +690,13 @@ export function navigation(
       if (now >= verdict.until) verdict = undefined;
     }
     if (discovery && now >= discovery.until) discovery = undefined;
-    const discoveryEntry = discovery && discoveryAnnouncement(
-      discovery.event,
-      Boolean(danger || verdict),
-      now < alertTime ? dispatchOrder : undefined,
-    );
+    const discoveryEntry =
+      discovery &&
+      discoveryAnnouncement(
+        discovery.event,
+        Boolean(danger || verdict),
+        now < alertTime ? dispatchOrder : undefined,
+      );
     if (discoveryEntry && discovery && !discovery.announced) {
       $("discovery-status").textContent = discoveryEntry;
       discovery.announced = true;
@@ -775,7 +880,9 @@ export function navigation(
           "L’or compte à l’arrivée des caisses.",
           stats.routes +
             (stats.routes === 1 ? " route active" : " routes actives") +
-            " · " + r.earned + " or livré au total",
+            " · " +
+            r.earned +
+            " or livré au total",
         ],
         [
           "Divinité",
@@ -876,7 +983,8 @@ export function navigation(
       }
       if (l.known) {
         if (!battle) {
-          const starting = l.owner === -1 ? foundingBuilding(l.kind) : undefined;
+          const starting =
+            l.owner === -1 ? foundingBuilding(l.kind) : undefined;
           html +=
             '<p style="color:' +
             color(l.owner) +
@@ -893,7 +1001,9 @@ export function navigation(
           !battle &&
           (!l.id || l.id === recentTrade.from) &&
           r.time - recentTrade.time <= 160
-            ? '<p class="income">' + (l.id ? recentTrade.atOrigin : recentTrade.atCapital) + "</p>"
+            ? '<p class="income">' +
+              (l.id ? recentTrade.atOrigin : recentTrade.atCapital) +
+              "</p>"
             : "";
         if (l.id && !battle) {
           const commerce = tradeReadout(r, l.id, s.level);
@@ -984,10 +1094,13 @@ export function navigation(
             (r.tide > r.time
               ? "<br>Marées · " + seconds(r.tide - r.time)
               : "") +
-            "</p>" + receipt;
+            "</p>" +
+            receipt;
         }
       } else
-        html += voyages.some((fleet) => fleet.mission === "explore" && fleet.to === selected)
+        html += voyages.some(
+          (fleet) => fleet.mission === "explore" && fleet.to === selected,
+        )
           ? "<p>L’île se dévoile à l’arrivée du navire.</p>"
           : "<p>Envoie un navire pour découvrir ses ressources et ses habitants.</p>";
       if (welcome && (selected === 0 || selected === welcome.from))
@@ -1116,7 +1229,11 @@ export function navigation(
       const landHeading = priorityBadge
         ? '<div class="foundation-heading">' +
           heading +
-          '<span title="' + priorityNote + '">Priorité · ' + priorityTime + "</span></div>"
+          '<span title="' +
+          priorityNote +
+          '">Priorité · ' +
+          priorityTime +
+          "</span></div>"
         : heading;
       const visit =
         !zoom && !battle && l.known && l.id > 0 && l.owner >= 0 && l.pop > 0;
@@ -1140,9 +1257,10 @@ export function navigation(
         colonyBrief +
         html;
       // Keep the paid founding choice above observation on short touch panels.
-      const settle = !battle && !zoom
-        ? actions.find((a) => a.id === "settle" && !a.reason)
-        : undefined;
+      const settle =
+        !battle && !zoom
+          ? actions.find((a) => a.id === "settle" && !a.reason)
+          : undefined;
       if (settle) html += orderButton(settle);
       if (priorityNote && !priorityBadge)
         html += '<p class="income">' + priorityNote + "</p>";
@@ -1159,7 +1277,8 @@ export function navigation(
         explorationTarget()
       ) {
         // Invite another chart choice, without exposing its owner or launching it.
-        html += '<button data-action="suggest-exploration">Reconnaître une autre terre</button>';
+        html +=
+          '<button data-action="suggest-exploration">Reconnaître une autre terre</button>';
       }
       if (!zoom && !visit)
         html = battle ? zoomButton + html : html + zoomButton;
@@ -1202,9 +1321,25 @@ export function navigation(
           appuiVoyages +
           '<p class="income">Pacte rompu ou port perdu : le renfort se replie.</p>' +
           html;
-      for (const a of actions)
-        if (!a.id.startsWith("reinforce-") && a !== advisedAction && a !== settle)
-          html += orderButton(a);
+      for (const a of actions) {
+        if (
+          a.id.startsWith("reinforce-") ||
+          a === advisedAction ||
+          a === settle
+        )
+          continue;
+        if (a.id === "route" && !a.reason) {
+          const opening = routeOpeningRisk(r, l, battle);
+          if (opening)
+            html +=
+              '<p class="income" data-route-opening>' +
+              "Caisse : " +
+              opening.cargo +
+              (opening.atRisk ? " · Route exposée au raid." : ".") +
+              "</p>";
+        }
+        html += orderButton(a);
+      }
       // The island pins are hidden in close-up; expose the return before details.
       if (zoom && !hasSupport)
         html =
@@ -1257,7 +1392,9 @@ export function navigation(
       // Never pass keyboard focus to a command on a different island or view.
       if (action && document.activeElement === document.body) {
         const same = Array.from(
-          panel.querySelectorAll<HTMLButtonElement>("button[data-action]:enabled"),
+          panel.querySelectorAll<HTMLButtonElement>(
+            "button[data-action]:enabled",
+          ),
         ).find((button) => button.dataset.action === action);
         same?.focus({ preventScroll: true });
         if (same?.matches(":focus-visible"))
@@ -1267,10 +1404,28 @@ export function navigation(
       last = html;
     }
   }
-  function render(dt: number) {
+  function render(dt: number, stopped: boolean) {
     const r = s.realm!;
     if (performance.now() > alertTime) $("notice").hidden = true;
-    map!.render(r, selected, zoom, $("waters").getBoundingClientRect(), dt);
+    const rect = waters.getBoundingClientRect();
+    if (stopped && !zoom) {
+      // The sea clock and world are frozen. Keep the HUD's wall-clock
+      // notice expiry above, and redraw when its projection can change.
+      const layout = [
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        innerWidth,
+        innerHeight,
+        devicePixelRatio,
+        game.renderer.domElement.width,
+        game.renderer.domElement.height,
+      ].join("/");
+      if (frozenLayout === layout) return;
+      frozenLayout = layout;
+    } else invalidateMap();
+    map!.render(r, selected, zoom, rect, dt);
     if (!zoom)
       for (const l of r.lands) {
         const [x, y] = map!.project(l);
@@ -1279,5 +1434,12 @@ export function navigation(
         b.style.top = y + "px";
       }
   }
-  return { active, render, update, receiveBattleOutcome, receiveTrade, receiveDiscovery };
+  return {
+    active,
+    render,
+    update,
+    receiveBattleOutcome,
+    receiveTrade,
+    receiveDiscovery,
+  };
 }

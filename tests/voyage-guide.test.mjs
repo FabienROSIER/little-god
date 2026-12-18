@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { create } from "../src/sim.ts";
 import { prepareSylve } from "./fixtures/sylve.mjs";
-import { advance, order, realm } from "../src/realm.ts";
+import { advance, order, orders, realm } from "../src/realm.ts";
 import {
   activeOffensive,
   verdictTick,
@@ -42,6 +42,36 @@ test("La première traversée annonce le délai réel et garde le nom caché jus
   assert.ok(target.known);
   assert.equal(playerCrossing(fleet, r.time), false);
   assert.match(r.history[0], new RegExp(target.name + " découverte"));
+});
+
+test("Avant exploration, le délai est celui du trajet réel sans dépense ni identité révélée", () => {
+  for (const tide of [false, true]) {
+    const { town, r, target } = city();
+    r.time = 613;
+    if (tide) r.tide = r.time + 60;
+    const before = structuredClone(town);
+    const preview = orders(town, target.id).find((item) => item.id === "explore");
+    assert.ok(preview && !preview.reason);
+    assert.deepEqual(town, before);
+    assert.doesNotMatch(preview.detail ?? "", new RegExp(target.name));
+    assert.equal(preview.cost, "4 bois · 4 vivres");
+    const duration = /^Traversée ≈ (\d+) s de jeu$/.exec(preview.detail ?? "");
+    assert.ok(duration);
+    order(town, target.id, "explore");
+    const ship = r.ships[0];
+    const estimate = Number(duration[1]);
+    const actual = voyageSeconds(ship, r.time);
+    // Civil landings settle on the next whole second; no flickering preflight timer.
+    assert.ok(actual === estimate || actual === estimate + 1);
+    assert.equal(estimate, Math.ceil((ship.arrival - ship.start) / 10));
+    assert.equal(target.known, false);
+    assert.equal(orders(town, target.id).find((item) => item.id === "explore").detail, undefined);
+  }
+  const { town, target } = city();
+  town.wood = 3;
+  const blocked = orders(town, target.id).find((item) => item.id === "explore");
+  assert.match(blocked.reason, /bois/);
+  assert.equal(blocked.detail, undefined);
 });
 
 test("Le repère ignore les flottes rivales et le trafic commercial automatique", () => {
