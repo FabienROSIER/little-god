@@ -10,6 +10,7 @@ import {
 import { note, type State, type Person } from "./sim.ts";
 import { UNKNOWN_VOYAGE, verdictTick } from "./voyage-guide.ts";
 
+export const faithKnownIslands = 6;
 export const gods = ["Vous", "Soléa", "Néréos", "Kharos", "Sylva", "Umbra"];
 export const temper = [
   "",
@@ -762,7 +763,11 @@ function progress(s: State, r: Realm) {
   }
   const victories: [string, boolean][] = [
     ["Territoire", colonies >= r.lands.length * 0.8],
-    ["Foi", belief >= 80 && r.lands.filter((l) => l.known).length >= 6],
+    [
+      "Foi",
+      belief >= 80 &&
+        r.lands.filter((l) => l.known).length >= faithKnownIslands,
+    ],
     [
       "Diplomatie",
       new Set(r.lands.filter((l) => allied(r, l)).map((l) => l.owner)).size >=
