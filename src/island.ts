@@ -19,7 +19,9 @@ export function island(
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + 0.15 * rnd(),
       z = pos.getZ(i) + 0.15 * rnd(),
-      h = surfaceHeight(x, z);
+      natural = surfaceHeight(x, z),
+      // Round the exposed upper crest of the real prairie, above the decor.
+      h = biome === 2 && natural > 4.25 ? 4.25 + (natural - 4.25) * 0.16 : natural;
     pos.setXYZ(i, x, h + Math.min(0.2, Math.max(0, h - 1) * 0.08) * rnd(), z);
     const c = new T.Color(
       h < 0.08
@@ -54,7 +56,30 @@ export function island(
         0xcd86b2, 0xa092f5,
       ];
       if (h < 2.1) c.lerp(new T.Color(grass[biome]), biome === 6 ? 0.95 : 0.53);
-      else if (biome === 5) {
+      if (biome === 3) {
+        // Reveal the west-facing limestone apron where the real quarries sit.
+        // Leave the central approach, upper skyline and shore geometry alone.
+        const west = Math.min(
+          1,
+          Math.max(0, (-x - 3.35 + 0.38 * Math.sin(z * 0.9)) / 2.25),
+        );
+        const apron = Math.min(
+          1,
+          Math.max(0, (h - 0.5) * 2.8),
+          Math.max(0, (3.4 - h) * 1.15),
+        );
+        const strata =
+          0.42 +
+          0.28 * Math.sin(10.5 * (h + 0.08 * z)) +
+          0.16 * Math.sin(x * 1.6 - z * 0.73);
+        c.lerp(
+          new T.Color(0x9c8b7b).lerp(new T.Color(0xe4cda3), strata),
+          west * apron * 0.94,
+        );
+      } else if (biome === 2 && h >= 2.1) {
+        const grass = new T.Color(h > 3.55 ? 0xb9c479 : 0x829859);
+        c.lerp(grass, Math.min(1, (h - 2.1) / 0.6));
+      } else if (biome === 5 && h >= 2.1) {
         const rim = h > 4.56 || (h > 4.12 + .14 * Math.sin(x * 1.25 + z * .48) && Math.sin(x * .91 - z * .37) > -.19);
         c.setHex(rim ? 0xc18a60 : h > 3.1 ? 0x69565c : 0x504b57);
       }

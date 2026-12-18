@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { cast, request, tick } from "../src/sim.ts";
+import { cast, create, request, tick, chooseVillagePlan } from "../src/sim.ts";
+import { realm } from "../src/realm.ts";
 import { commerceVictory } from "./fixtures/ascension-victory.mjs";
 
 const campaign = commerceVictory();
@@ -15,9 +16,13 @@ const read = (page) =>
     ),
   }));
 
-async function openVictory(browser, baseURL) {
+async function openVictory(
+  browser,
+  baseURL,
+  viewport = { width: 320, height: 800 },
+) {
   const page = await browser.newPage({
-    viewport: { width: 320, height: 800 },
+    viewport,
     hasTouch: true,
     isMobile: true,
   });
@@ -40,8 +45,11 @@ async function openVictory(browser, baseURL) {
         if (this === localStorage && key === "little-god-v1" && log) {
           const s = JSON.parse(value),
             entries = JSON.parse(log);
+          const replacement =
+            s.seed !== campaign.seed ||
+            (s.legacy ?? 0) > (campaign.legacy ?? 0);
           const refused =
-            s.seed !== campaign.seed &&
+            replacement &&
             sessionStorage.getItem("ascension-audit-refusal") === "1";
           entries.push({
             document: performance.timeOrigin,
@@ -115,6 +123,15 @@ test("Ascension réussie : nouvelle sauvegarde non écrasée et première prièr
         await route.continue();
       },
     );
+    const preview = await read(page);
+    await dialog
+      .getByRole("button", { name: "Choisir un nouvel archipel" })
+      .tap();
+    await expect(dialog).toContainText("Nouvel archipel, nouveau village.");
+    await expect(dialog).toContainText(
+      "Confirmer efface l’unique sauvegarde de campagne.",
+    );
+    expect(await read(page)).toEqual(preview);
     await dialog
       .getByRole("button", { name: "Recommencer avec la bénédiction" })
       .tap();
@@ -199,7 +216,21 @@ test("Retour dans l’Ascension ne remplace ni la partie ni son réseau", async 
 }) => {
   const { page, dialog, errors } = await openVictory(browser, baseURL);
   try {
+    expect(
+      await dialog
+        .getByRole("button", { name: "Continuer cette partie" })
+        .count(),
+    ).toBe(1);
     const before = await read(page);
+    await dialog.getByRole("button", { name: "Continuer cette partie" }).tap();
+    await expect(page.locator("#info h2")).toHaveText("Victoire · Commerce");
+    expect(await read(page)).toEqual(before);
+    await page.locator("#info [data-action=ascend]").tap();
+    await dialog.getByRole("button", { name: "Rejouer cette carte" }).tap();
+    await expect(dialog).toContainText(
+      "Même carte d’origine, nouveau village.",
+    );
+    expect(await read(page)).toEqual(before);
     await dialog.getByRole("button", { name: "Retour", exact: true }).tap();
     await expect(page.locator("#info h2")).toHaveText("Victoire · Commerce");
     expect(await read(page)).toEqual(before);
@@ -220,21 +251,120 @@ test("Un refus d’enregistrement laisse la victoire et l’ancien monde intacts
     );
     const oldDocument = await page.evaluate(() => performance.timeOrigin);
     const { raw } = await read(page);
-    await dialog
-      .getByRole("button", { name: "Recommencer avec la bénédiction" })
-      .tap();
+    for (const [choice, confirm, seed] of [
+      ["Choisir un nouvel archipel", "Recommencer avec la bénédiction", 42],
+      ["Rejouer cette carte", "Confirmer la revanche", campaign.seed],
+    ]) {
+      await page.evaluate(() =>
+        sessionStorage.setItem("ascension-audit-writes", "[]"),
+      );
+      await dialog.getByRole("button", { name: choice }).tap();
+      expect((await read(page)).writes).toHaveLength(0);
+      await dialog.getByRole("button", { name: confirm }).tap();
+      await expect(dialog).toContainText(
+        "Sauvegarde impossible. Partie conservée.",
+      );
+      await dialog.getByRole("button", { name: "Retour", exact: true }).tap();
+      await expect(page.locator("#info h2")).toHaveText("Victoire · Commerce");
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(
+        oldDocument,
+      );
+      const after = await read(page);
+      expect(after.raw).toBe(raw);
+      expect(after.writes).toHaveLength(1);
+      expect(after.writes[0]).toMatchObject({
+        seed,
+        refused: true,
+        legacy: (campaign.legacy ?? 0) + 1,
+      });
+      expect(after.profile).toEqual(profile);
+      expect(after.preferences).toEqual(preferences);
+      if (seed !== campaign.seed)
+        await page.locator("#info [data-action=ascend]").tap();
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("la revanche confirmée remplace le village, conserve la carte et écrit une seule fois", async ({
+  browser,
+  baseURL,
+}, info) => {
+  const { page, dialog, errors } = await openVictory(browser, baseURL, {
+    width: 320,
+    height: 568,
+  });
+  try {
+    const before = await read(page);
+    const oldDocument = await page.evaluate(() => performance.timeOrigin);
+    await page.screenshot({ path: info.outputPath("ascension-choix-320.png") });
+    await dialog.getByRole("button", { name: "Rejouer cette carte" }).tap();
+    await expect(
+      dialog.getByRole("heading", { name: "Ascension" }),
+    ).toBeFocused();
+    expect(await read(page)).toEqual(before);
+    const confirm = dialog.getByRole("button", {
+      name: "Confirmer la revanche",
+    });
+    const back = dialog.getByRole("button", { name: "Retour", exact: true });
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(confirm).toBeInViewport({ ratio: 1 });
     await expect(dialog).toContainText(
-      "Sauvegarde impossible. Partie conservée.",
+      "Confirmer efface l’unique sauvegarde de campagne.",
     );
-    await dialog.getByRole("button", { name: "Retour", exact: true }).tap();
-    await expect(page.locator("#info h2")).toHaveText("Victoire · Commerce");
-    expect(await page.evaluate(() => performance.timeOrigin)).toBe(oldDocument);
-    const after = await read(page);
-    expect(after.raw).toBe(raw);
-    expect(after.writes).toHaveLength(1);
-    expect(after.writes[0].refused).toBe(true);
-    expect(after.profile).toEqual(profile);
-    expect(after.preferences).toEqual(preferences);
+    await page.screenshot({
+      path: info.outputPath("ascension-revanche-320.png"),
+    });
+    await confirm.press("Enter");
+    await page.waitForFunction(
+      (old) => performance.timeOrigin !== old,
+      oldDocument,
+      { timeout: 45000 },
+    );
+    await expect(page.locator("#main")).toBeVisible({ timeout: 45000 });
+    await page.locator("#pause").tap();
+    const saved = await read(page);
+    const oldWrites = saved.writes.filter((w) => w.document === oldDocument);
+    expect(oldWrites).toHaveLength(1);
+    expect(oldWrites[0]).toMatchObject({
+      seed: campaign.seed,
+      legacy: (campaign.legacy ?? 0) + 1,
+      realm: false,
+      refused: false,
+    });
+    const next = JSON.parse(saved.raw);
+    expect(next.seed).toBe(campaign.seed);
+    expect(next.realm).toBeUndefined();
+    expect(next.people).toHaveLength(8);
+    expect(next.favors ?? 0).toBe(0);
+    expect(saved.profile).toEqual(profile);
+    expect(saved.preferences).toEqual(preferences);
+    const chart = (x) =>
+      realm(x).lands.map(({ x: a, z, name, id, kind, known }) => [
+        a,
+        z,
+        name,
+        id,
+        kind,
+        known,
+      ]);
+    const baselineMap = chart(create(campaign.seed));
+    let now = 0;
+    while (next.level < 3 && now < 10000) {
+      if (now === 50) cast(next, 1, { x: 2, z: 0 });
+      if (now === 180) chooseVillagePlan(next, "harbor");
+      const wish = request(next);
+      if (wish && (wish.i === 0 || wish.i === 2))
+        cast(next, wish.i, wish.target ?? { x: 0, z: 0 });
+      tick(next);
+      now++;
+    }
+    expect(next.level).toBe(3);
+    expect(chart(next)).toEqual(baselineMap);
+    expect(next.realm.gold).toBe(50);
+    expect(next.realm.victories).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { generate, totals } from "../src/realm.ts";
+import { advance, generate, totals } from "../src/realm.ts";
 import { create } from "../src/sim.ts";
 
 for (const viewport of [
@@ -125,3 +125,105 @@ for (const viewport of [
     },
   );
 }
+
+test("Le rapport sépare le titre acquis de la situation actuelle", async ({
+  browser,
+  baseURL,
+}, info) => {
+  const town = create(42);
+  Object.assign(town, { level: 5, event: 99999, birth: 99999 });
+  town.realm = generate(42);
+  const realm = town.realm;
+  Object.assign(realm, { time: 9, next: 99999, earned: 480, rituals: 12 });
+  for (const land of realm.lands) {
+    Object.assign(land, {
+      owner: 0,
+      known: true,
+      faith: 100,
+      route: land.id > 0,
+    });
+  }
+  advance(town);
+  expect(realm.victories).toEqual([
+    "Territoire",
+    "Foi",
+    "Commerce",
+    "Divinité",
+  ]);
+  for (const lost of [false, true]) {
+    const saved = structuredClone(town);
+    if (lost)
+      for (const land of saved.realm.lands.slice(2))
+        Object.assign(land, { owner: 1, faith: 10, route: false });
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 568 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    try {
+      await page.addInitScript(
+        (initial) =>
+          localStorage.setItem("little-god-v1", JSON.stringify(initial)),
+        saved,
+      );
+      await page.goto(baseURL);
+      await page.locator("#resume").tap();
+      await page.locator("#pause").tap();
+      await page.locator("#archipel").tap();
+      await page.locator("#report").tap();
+      const p = page.locator("#info");
+      await expect(
+        p.getByRole("heading", { name: /Victoire.*Territoire/ }),
+      ).toBeVisible();
+      const paths = p.getByRole("list", { name: "Progression des victoires" });
+      await paths.locator("li").first().scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: info.outputPath(
+          lost ? "victoire-apres-perte.png" : "victoire-9-sur-9.png",
+        ),
+      });
+      await p.evaluate((el) => {
+        el.scrollTop = el.querySelector(".victory-paths").offsetTop;
+      });
+      await page.screenshot({
+        path: info.outputPath(
+          lost ? "titres-apres-perte.png" : "titres-9-sur-9.png",
+        ),
+      });
+      const line = (name) =>
+        paths.getByRole("listitem").filter({ hasText: new RegExp("^" + name) });
+      await expect.soft(line("Territoire")).toContainText("Titre acquis");
+      await expect
+        .soft(line("Territoire"))
+        .toContainText(
+          "Aujourd’hui · " + (lost ? "2" : "9") + " îles contrôlées",
+        );
+      await expect.soft(line("Foi")).toContainText("Titre acquis");
+      await expect
+        .soft(line("Foi"))
+        .toContainText(
+          "Influence " + totals(saved.realm).belief + " % · 9 îles connues",
+        );
+      await expect.soft(line("Commerce")).toContainText("Titre acquis");
+      await expect
+        .soft(line("Commerce"))
+        .toContainText(
+          (lost ? "1 route active" : "8 routes actives") + " · 480 or livré",
+        );
+      await expect
+        .soft(line("Divinité"))
+        .toContainText("Rang 10 · 12 miracles");
+      for (const name of ["Territoire", "Foi", "Commerce", "Divinité"])
+        await expect.soft(line(name)).not.toContainText(" / ");
+      await expect.soft(line("Diplomatie")).not.toContainText("Titre acquis");
+      await expect
+        .soft(line("Diplomatie"))
+        .toContainText("Fais alliance avec tous tes rivaux, au moins deux.");
+      expect(
+        await paths.evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+      ).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }
+});
