@@ -28,7 +28,7 @@ test("Un vrai début de chantier est visible sur 320 px sans bouger le bouton Vi
     const village = page.locator("#village");
     const start = await village.boundingBox();
     await expect(village).not.toHaveAttribute("data-construction", "");
-    await expect(village).toHaveText("2/3 maisons");
+    await expect(village.locator("small")).toHaveText("2/3 maisons");
     await page.locator("#pause").tap();
     await expect(village).toHaveAccessibleName(
       /2\/3 maisons · Maison en chantier/,

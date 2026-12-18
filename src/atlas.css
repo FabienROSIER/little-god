@@ -50,6 +50,25 @@
   font-family: Georgia, serif;
   font-size: 16px;
 }
+#bar #report {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  padding-block: 3px;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+#bar #report small {
+  color: #fff3d4;
+  font: 700 10px/1 system-ui, sans-serif;
+}
+#info .campaign-goal {
+  border-inline-start: 2px solid #e6bf78;
+  padding-inline-start: 8px;
+  margin: 8px 0;
+}
+#info .campaign-goal h3 { margin: 3px 0; color: #ffdd85; }
+#info .campaign-goal button { width: auto; }
 #balance {
   text-align: center;
   top: calc(var(--top) + 44px);

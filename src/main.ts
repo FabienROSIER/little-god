@@ -1,3 +1,4 @@
+import { villageGoal, nextHouseMaterials } from "./campaign-goals";
 import { atlasBalanceLabels, navigation } from "./atlas";
 import {
   advance,
@@ -489,8 +490,6 @@ el("#journal").onclick = () => {
     actions,
   );
 };
-const completedHomes = () =>
-  s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length;
 const constructionGap = () => ({
   wood: Math.max(0, BUILD_MATERIALS.wood - s.wood),
   stone: Math.max(0, BUILD_MATERIALS.stone - s.stone),
@@ -499,15 +498,12 @@ const stoneQuantity = (count: number) =>
   `${count} pierre${count === 1 ? "" : "s"}`;
 function openVillage() {
   const builder = worksInProgress();
-  const gap = constructionGap();
   const population = housingPopulationWait(s);
-  const missing = [
-    gap.wood ? gap.wood + " bois" : "",
-    gap.stone ? stoneQuantity(gap.stone) : "",
-  ].filter(Boolean);
-  const wait = missing.length
+  const missing = nextHouseMaterials(s);
+  const goal = villageGoal(s);
+  const wait = missing
     ? "Manque pour un chantier : " +
-      missing.join(" et ") +
+      missing +
       ". La végétation fait pousser des arbres ; les habitants récoltent les pierres."
     : population
       ? "Nouvelle maison · En attente de population : " +
@@ -563,12 +559,9 @@ function openVillage() {
     levels[s.level - 1],
     [
       s.level < 5
-        ? "Objectif · " +
-          levels[s.level] +
-          " — Maisons achevées : " +
-          completedHomes() +
-          " / " +
-          (2 + s.level)
+        ? "Objectif · " + goal.title +
+          " — Maisons achevées : " + goal.homes + " / " + goal.needed +
+          (goal.renovations ? " (dont " + goal.renovations + " en rénovation)" : "")
         : "Objectif · Cité sacrée atteinte. Ouvre l’archipel pour développer ton royaume.",
       s.level < 3 ? "Le port s’ouvre avec quatre maisons." : "",
       "Les habitants construisent seuls. Aide-les avec tes pouvoirs.",
@@ -1072,17 +1065,27 @@ function hud() {
   );
 
   const village = el("#village");
+  const cap = villageGoal(s);
   const goal =
     s.level < 5
-      ? completedHomes() + "/" + (s.level + 2) + " maisons"
-      : "✦ " + levels[s.level - 1] + " " + s.level;
+      ? cap.homes + "/" + cap.needed + " maisons"
+      : "Cité sacrée";
   const building = worksInProgress();
-  if (village.textContent !== goal) village.textContent = goal;
+  if (village.getAttribute("data-cap") !== cap.title || village.getAttribute("data-progress") !== goal) {
+    const title = document.createElement("span");
+    title.textContent = cap.title;
+    const count = document.createElement("small");
+    count.textContent = goal;
+    village.replaceChildren(title, count);
+    village.setAttribute("data-cap", cap.title);
+    village.setAttribute("data-progress", goal);
+  }
   village.toggleAttribute("data-construction", !!building);
   const villageLabel =
     "Village · niveau " +
     s.level +
     " · " +
+    cap.title + " · " +
     goal +
     (building ? " · " + building.kind + " en chantier" : "");
   if (village.getAttribute("aria-label") !== villageLabel)
@@ -1211,11 +1214,11 @@ function hud() {
               "Touche un habitant ou une maison · Aide",
             ][s.tutorial] ??
             (s.level < 5
-              ? completedHomes() +
+              ? cap.homes +
                 "/" +
-                (s.level + 2) +
+                cap.needed +
                 " maisons · " +
-                levels[s.level] +
+                cap.title +
                 " ›"
               : "Cité sacrée · Suite dans l’archipel ›"));
   buttons.forEach((b, i) => {

@@ -74,7 +74,7 @@ for (const viewport of [
         const resume = page.getByRole("button", { name: "Continuer" });
         await expect(resume).toBeEnabled({ timeout: 45000 });
         await touch(page, resume);
-        await expect(page.locator("#village")).toHaveText("4/5 maisons");
+        await expect(page.locator("#village small")).toHaveText("4/5 maisons");
         const hint = page.locator("#hint");
         await expect(hint).toHaveText("Port ouvert · Voir l’archipel ›");
         expect(
