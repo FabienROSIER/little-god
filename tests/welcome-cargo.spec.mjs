@@ -39,6 +39,8 @@ test("Une offrande charge un bateau, puis une seule caisse arrive sur mobile apr
     await openPaused();
     await page.locator("#land-3").tap();
     const quote = page.locator("[data-action=aid-welcome]");
+    await expect(page.locator("#info")).toContainText(/Route possible après alliance \(village 5\) :/);
+    await expect(page.locator("#info")).toContainText("ton influence retombe à 15 %");
     await expect(quote).toContainText(
       /14 vivres · 5 or.*\+4 bois, \+2 pierres dans \d+ s/,
     );

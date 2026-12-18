@@ -6,7 +6,11 @@ const availableRoute = (r: Realm, land: Land) =>
   (land.owner === 0 || r.pacts.includes(land.owner));
 
 /** Without an island id, only reports a pending shipment to the capital. */
-export function tradeReadout(r: Realm, islandId?: number): string | undefined {
+export function tradeReadout(
+  r: Realm,
+  islandId?: number,
+  villageLevel?: number,
+): string | undefined {
   const island = islandId === undefined ? undefined : r.lands[islandId];
   if (islandId !== undefined && !island?.known) return;
 
@@ -42,7 +46,16 @@ export function tradeReadout(r: Realm, islandId?: number): string | undefined {
       .join(" · ");
   }
   if (!island) return;
-  return availableRoute(r, island)
-    ? "Route ouverte · En attente de départ"
-    : "Sans route · Caisse possible : " + cargo[island.kind];
+  if (availableRoute(r, island)) return "Route ouverte · En attente de départ";
+  if (
+    villageLevel !== undefined &&
+    villageLevel < 5 &&
+    island.owner > 0 &&
+    !r.pacts.includes(island.owner)
+  )
+    return (
+      "Route possible après alliance (village 5) : " + cargo[island.kind] +
+      ". Si un rival prend le port, ton influence retombe à 15 %."
+    );
+  return "Sans route · Caisse possible : " + cargo[island.kind];
 }

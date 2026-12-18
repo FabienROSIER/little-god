@@ -578,7 +578,7 @@ export function arena(
   const linkName = (group: number) => String.fromCharCode(65 + group);
   function mirrorAdvice(t: Trial) {
     if (!t.mirrors || t.rifts.some((r) => r.boss)) return;
-    if (spell === 5) return "Météorite · Sauve les cœurs, dissipe les échos";
+    if (spell === 5) return "Météorite · Paires rompues, échos gardés";
     if (t.mirrors.echoes >= MIRROR_TARGET)
       return "Verrou ouvert · Ferme les failles restantes";
     const remaining = mirrorRemaining(t);
@@ -595,7 +595,9 @@ export function arena(
         " · Un contre pour les deux premiers sceaux"
       );
     if (pending)
-      return "Miroir " + linkName(pending.mirror!) + " · Attends sa sœur";
+      return (
+        "Miroir " + linkName(pending.mirror!) + " · Attends sa sœur pour 1 écho"
+      );
     return (
       remaining +
       " paires encore possibles · " +
@@ -872,6 +874,8 @@ export function arena(
           const stored = write(profile);
           const relief = victoryRelief(win, stored);
           const replayHint = refugeReplayHint(w);
+          const returnAction: [string, () => void] = ["Retour à l’île", leave];
+          const continueCampaign = win && stored && !!w.refuge;
           menu(
             w.refuge && !profile.refuge
               ? "RECORD À VALIDER EN GAGNANT"
@@ -903,12 +907,13 @@ export function arena(
               (stored ? "" : " · Stockage indisponible"),
             [
               ...relief,
+              ...(continueCampaign ? [returnAction] : []),
               [
                 w.refuge ? "Rejouer le même refuge" : "Rejouer cet hiver",
                 () => beginWinter(w.seed, w.refuge ? "refuge" : "classic"),
               ],
               ["Autres défis et récompenses", lobby],
-              ["Retour à l’île", leave],
+              ...(continueCampaign ? [] : [returnAction]),
             ],
           );
         }
