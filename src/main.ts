@@ -1079,12 +1079,12 @@ function hud() {
       : undefined;
   const showingMessage = performance.now() < until;
   const firstPortHint =
-    s.people.length &&
-    s.level >= 3 &&
-    !s.realm &&
-    wish?.i !== 0 &&
-    wish?.i !== 2
-      ? "Port ouvert · Voir l’archipel ›"
+    s.people.length && wish?.i !== 0 && wish?.i !== 2
+      ? !s.realm && s.level >= 3
+        ? "Port ouvert · Voir l’archipel ›"
+        : el("#archipel").hasAttribute("data-foundation-ready")
+          ? "Fondation possible · Port ›"
+          : undefined
       : undefined;
   hint.toggleAttribute("data-first-port", !!firstPortHint);
   const gap = constructionGap();
@@ -1231,7 +1231,12 @@ function frame(now: number) {
     while (acc >= 0.1) {
       tick(s, atSea ? undefined : burst);
       const arrived = settleVillageReturn(s);
-      advance(s, onTrade, atSea ? atlas.receiveBattleOutcome : undefined);
+      advance(
+        s,
+        onTrade,
+        atSea ? atlas.receiveBattleOutcome : undefined,
+        atSea ? atlas.receiveDiscovery : undefined,
+      );
       if (arrived) {
         villageReturned = true;
         say("Quatre arrivants au village");

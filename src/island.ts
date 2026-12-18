@@ -54,7 +54,10 @@ export function island(
         0xcd86b2, 0xa092f5,
       ];
       if (h < 2.1) c.lerp(new T.Color(grass[biome]), biome === 6 ? 0.95 : 0.53);
-      else if (biome === 5) c.setHex(h > 4.25 ? 0xff6627 : 0x5e4d59);
+      else if (biome === 5) {
+        const rim = h > 4.56 || (h > 4.12 + .14 * Math.sin(x * 1.25 + z * .48) && Math.sin(x * .91 - z * .37) > -.19);
+        c.setHex(rim ? 0xc18a60 : h > 3.1 ? 0x69565c : 0x504b57);
+      }
     }
     c.multiplyScalar(
       0.94 + 0.08 * rnd() + 0.08 * Math.sin(2 * x + z) * Math.cos(1.7 * z),

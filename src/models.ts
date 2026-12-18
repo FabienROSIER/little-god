@@ -517,34 +517,25 @@ function harbor(
     z = coast + 1;
   add("stone", tar, 1.25, y, z, 0.88, 0.56, 2.08);
   add("stone", 0x427b79, 1.25, y + 0.115, z, 0.85, 0.3, 2.01);
-  if (!mini) add("box", pale, 1.25, y + 0.24, z + 0.37, 0.47, 0.07, 0.25);
+  if (!mini)
+    add("box", pale, 0.98, 0.38, coast + 1.72, 0.63, 0.075, 0.24, 0, 0.14);
   const mx = 1.12,
     mz = z + 0.055,
     yaw = 0.93,
     dx = Math.cos(yaw),
     dz = -Math.sin(yaw);
   add("pole", tar, mx, y + 1.0, mz, 0.085, 1.92, 0.085);
+  // The service boat is at the quay. Active fleets raise their own sails.
   add(
-    "wedge",
+    "box",
     0xffebbd,
-    mx + dx * 0.57,
-    y + 1.08,
-    mz + dz * 0.57,
-    1.14,
-    1.42,
-    0.055,
+    mx + dx * 0.32,
+    y + 0.75,
+    mz + dz * 0.32,
+    0.75,
+    0.13,
+    0.13,
     yaw,
-  );
-  add(
-    "wedge",
-    0xcf6950,
-    mx - dx * 0.35,
-    y + 0.91,
-    mz - dz * 0.35,
-    0.7,
-    0.94,
-    0.052,
-    yaw + Math.PI,
   );
   add("wedge", 0xe9a64a, mx + 0.17, y + 1.88, mz, 0.34, 0.16, 0.04);
 }
@@ -679,6 +670,7 @@ function fruitTree(
 export function models(scene: T.Object3D) {
   const b = batch(scene, 1450),
     add = b.put;
+  const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const poses = new WeakMap<
     Person,
     { x: number; z: number; yaw: number; stride: number }
@@ -698,10 +690,14 @@ export function models(scene: T.Object3D) {
     limestoneFlank = false,
     votiveBelfry = false,
     prairieMill = false,
+    basaltFlank = false,
+    umbrellaPines = false,
   ) => {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
     b.reset();
+    // Flames remain a readable marker for actual burning sites.
+    const flameTime = reducedMotion?.matches ? 0 : 11 * t;
     s.sites.forEach((v, i) => {
       let { x, z, kind, stock, tier } = v;
       let y = height(s.seed, x, z);
@@ -733,22 +729,27 @@ export function models(scene: T.Object3D) {
           return;
         }
         let a = k * Math.min(1, 0.55 + stock / 10) * v.built;
+        const umbrella = umbrellaPines && i % 3 !== 0;
         if (miniature) {
           add(
             i % 3 ? "stone" : "fir",
-            snow ? 0xd4eaf3 : i % 2 ? 0x318647 : 0x65b431,
+            umbrella ? 0x497f4b : snow ? 0xd4eaf3 : i % 2 ? 0x318647 : 0x65b431,
             x,
-            y + 0.98 * a,
+            y + (umbrella ? 1.4 : 0.98) * a,
             z,
-            1.42 * a,
-            1.76 * a,
-            1.4 * a,
+            (umbrella ? 1.87 : 1.42) * a,
+            (umbrella ? 0.59 : 1.76) * a,
+            (umbrella ? 1.68 : 1.4) * a,
             i,
           );
           return;
         }
-        add("pole", brown, x, y + 0.45 * a, z, 0.21 * a, a, 0.21 * a, 0, sway);
-        if (i % 3 === 0) {
+        add("pole", brown, x, y + (umbrella ? 0.67 : 0.45) * a, z, 0.21 * a, (umbrella ? 1.42 : 1) * a, 0.21 * a, 0, sway);
+        if (umbrella) {
+          // A shallow crown on the existing harvestable tree, not extra detail.
+          add("stone", 0x356b4d, x + sway, y + 1.42 * a, z, 1.87 * a, 0.59 * a, 1.68 * a, i);
+          add("stone", 0x67a451, x + 0.17 * a + sway, y + 1.63 * a, z - 0.11 * a, 1.45 * a, 0.4 * a, 1.31 * a, i + 0.4);
+        } else if (i % 3 === 0) {
           for (let j = 0; j < 3; j++)
             add(
               "fir",
@@ -785,6 +786,12 @@ export function models(scene: T.Object3D) {
         }
       } else if (kind === "Roche") {
         if (stock < 1) return;
+        if (basaltFlank && !miniature) {
+          // Cool basalt columns replace the two visible meshes of a real deposit.
+          add("pole", 0x666270, x - 0.13, y + 0.4, z, 0.55, 0.88, 0.54, i * 0.41, 0.06);
+          add("pole", 0x898181, x + 0.24, y + 0.24, z - 0.13, 0.48, 0.54, 0.47, i * 0.41, -0.07);
+          return;
+        }
         if (limestoneFlank && x < 0) {
           // Falaises already puts its real rock deposits on the western flank.
           // Keep the two existing instances, but shape them as exposed strata.
@@ -918,7 +925,7 @@ export function models(scene: T.Object3D) {
             y + 0.63,
             z + 0.52 * Math.cos(j),
             0.46,
-            1.6 + 0.95 * Math.sin(11 * t + j),
+            1.6 + 0.95 * Math.sin(flameTime + j),
             0.44,
           );
     });

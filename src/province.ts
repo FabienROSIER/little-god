@@ -62,6 +62,8 @@ export function province(capital: State, l: Land) {
         l.kind === 3,
         l.known && l.kind === 8,
         l.known && l.kind === 2,
+        l.known && l.kind === 5,
+        l.known && l.kind === 1,
       );
       last = t;
     }

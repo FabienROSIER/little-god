@@ -37,7 +37,7 @@ test("Le clavier garde la vue rapprochée lorsque les vivres arrivent", async ({
   const islandPanel = page.locator("#info");
   const shortage = islandPanel.getByText(/^Pénurie · rétablissement/);
   await expect(shortage).toBeVisible();
-  const closeup = islandPanel.getByRole("button", { name: "Vue rapprochée" });
+  const closeup = islandPanel.getByRole("button", { name: "Visiter l’île" });
   await closeup.focus();
   await expect(closeup).toBeFocused();
   await expect(shortage).toBeHidden({ timeout: 45_000 });

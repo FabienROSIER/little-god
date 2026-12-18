@@ -77,3 +77,19 @@ test("la capitale annonce la première vraie caisse connue, au tick de réceptio
   );
   assert.equal(JSON.stringify(r), before);
 });
+
+test("avant village 5, le commerce d’un rival connu n’est ni immédiat ni une caisse de bienvenue", () => {
+  const r = generate(1);
+  const cendre = r.lands[3], azur = r.lands[5];
+  assert.equal(cendre.known && azur.known, true);
+  assert.match(tradeReadout(r, cendre.id, 3), /^Route possible après alliance \(village 5\) : 6 pierres et 4 or/);
+  assert.match(tradeReadout(r, azur.id, 4), /^Route possible après alliance \(village 5\) : 8 or/);
+  assert.match(tradeReadout(r, azur.id, 4), /Si un rival prend le port, ton influence retombe à 15 %/);
+  assert.equal(tradeReadout(r, azur.id, 5), "Sans route · Caisse possible : 8 or");
+  assert.doesNotMatch(tradeReadout(r, cendre.id, 3), /dans \d+ s|bienvenue/);
+  assert.equal(tradeReadout(r, 8, 3), undefined);
+  r.pacts.push(azur.owner);
+  assert.equal(tradeReadout(r, azur.id, 3), "Sans route · Caisse possible : 8 or");
+  cendre.owner = 0;
+  assert.equal(tradeReadout(r, cendre.id, 3), "Sans route · Caisse possible : 6 pierres et 4 or");
+});

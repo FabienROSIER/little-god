@@ -84,6 +84,19 @@
   margin: 0 0 6px;
   font-size: 24px;
 }
+#info .foundation-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+#info .foundation-heading > span {
+  color: #ffdf96;
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 #info p {
   line-height: 1.45;
   margin: 6px 0;
@@ -131,6 +144,33 @@
 #info button[data-action="zoom"] {
   background: none;
   box-shadow: none;
+}
+#info .visit-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#info .visit-heading h2 {
+  margin: 0;
+}
+#info .visit-heading button[data-action="zoom"] {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 9px;
+}
+#info .visit-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+#info .visit-controls button {
+  width: 100%;
+  min-height: 44px;
+  margin-inline: 0;
+  padding-inline: 5px;
 }
 #info button:disabled {
   opacity: 0.6;
@@ -184,6 +224,14 @@
   content: "";
   position: absolute;
   inset: -40px -6px -4px;
+}
+/* Announce the discovery once, not the changing ETA or dispatch countdown. */
+#discovery-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 #atlas #dispatch {
   bottom: var(--low);
