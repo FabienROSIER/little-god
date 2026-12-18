@@ -327,7 +327,7 @@ export function chart(
         boat.angle,
         flags[f.god],
         zoom ? 0.52 : 1.18,
-        !guide.length,
+        !guide.length && p < 1,
         f.mission === "support"
           ? "appui"
           : hostile(f)
