@@ -99,6 +99,7 @@ const maxDetachments = 2;
 export type Fleet = {
   founders?: Person[];
   welcomeCargo?: true;
+  comptoir?: true;
   sovereignty?: number;
   detachment?: Detachment;
   intervention?: "grace" | "surge";
@@ -145,6 +146,9 @@ export type Realm = {
   energy: number[];
   cooldown: number;
   welcomeCrate?: "underway" | "delivered" | "cancelled";
+  comptoir?: { land: number; owner: number; opened: number; until: number };
+  comptoirClosure?: { land: number; reason: ComptoirClosure; lostCargo: boolean };
+  comptoirUsed?: true;
   shieldReady?: number;
   pressure?: number;
   relaxAt?: number;
@@ -422,6 +426,105 @@ export function sanitizeLandingPriority(r: Realm) {
         p.until > r.time + landingPriorityWindow))
   )
     r.landingPriority = null;
+}
+
+const comptoirClosures = ["finished", "cancelled", "raid", "hostilities", "trust", "port"] as const;
+type ComptoirClosure = (typeof comptoirClosures)[number];
+
+const comptoirTrust = 60;
+const comptoirCrates = 4;
+const tradeCadence = 200;
+
+const wholeSeaSecond = (ticks: number) => 10 * Math.ceil(ticks / 10);
+const nextTradeDeparture = (time: number) =>
+  tradeCadence * (Math.floor(time / tradeCadence) + 1);
+
+/** A foreign harbour never gets Auréa’s own Marées speed bonus. */
+function comptoirWindow(r: Realm, from: Land, opened: number) {
+  const first = wholeSeaSecond(
+    nextTradeDeparture(opened) + crossingTicks(r, from.id, 0),
+  );
+  return { first, last: first + (comptoirCrates - 1) * tradeCadence };
+}
+
+// A commercial concession does not confer an alliance nor control. An
+// unrelated war does not sever it. Do not send a seller into a blockaded port.
+function comptoirPortReason(r: Realm, l: Land, owner = l.owner) {
+  if (
+    !l.id || !l.known || l.owner !== owner || owner <= 0 ||
+    owner >= gods.length || l.route || allied(r,l)
+  ) return "Port ou propriétaire changé";
+  if (l.faith < comptoirTrust) return "Moins de 60 % d’influence";
+  if (r.ships.some(f => hostile(f) && f.to === l.id))
+    return "Port menacé par un raid";
+  if (r.ships.some(f => hostile(f) &&
+    ((f.god === 0 && r.lands[f.to]?.owner === owner) ||
+      (f.god === owner && r.lands[f.to]?.owner === 0))))
+    return "Hostilités avec " + gods[owner];
+  return "";
+}
+
+function comptoirTerms(s: State, r: Realm, l: Land, owner = l.owner) {
+  return s.level < 4 ? "Village niveau 4" : !receivingPortOpen(s,r)
+    ? "Port d’Auréa fermé" : comptoirPortReason(r,l,owner);
+}
+
+function comptoirClosureFor(reason: string | undefined): ComptoirClosure {
+  if (reason === "Port menacé par un raid") return "raid";
+  if (reason?.startsWith("Hostilités avec ")) return "hostilities";
+  if (reason === "Moins de 60 % d’influence") return "trust";
+  return "port";
+}
+
+function closeComptoir(r: Realm, reason: ComptoirClosure) {
+  const land = r.comptoir?.land;
+  if (land !== undefined && r.lands[land]?.known)
+    r.comptoirClosure = { land, reason, lostCargo: r.ships.some(f => f.comptoir === true) };
+  delete r.comptoir;
+  r.ships = r.ships.filter(f => f.comptoir !== true);
+}
+
+/** Invalid/stale data cancels only the optional concession, not the save. */
+export function sanitizeComptoir(s: State, r: Realm) {
+  const closed = r.comptoirClosure;
+  if (closed && (!Number.isSafeInteger(closed.land) || !r.lands[closed.land]?.known ||
+      !comptoirClosures.includes(closed.reason) || typeof closed.lostCargo !== "boolean"))
+    delete r.comptoirClosure;
+  const c = r.comptoir;
+  const host = c && Number.isSafeInteger(c.land) && r.lands[c.land];
+  const obstacle = c && host && comptoirTerms(s,r,host,c.owner);
+  if (c || r.comptoirClosure) r.comptoirUsed = true;
+  if (!host || !c || !Number.isSafeInteger(c.owner) || !Number.isSafeInteger(c.opened) ||
+    !Number.isSafeInteger(c.until) || c.opened < 0 || c.opened > r.time ||
+    c.until <= r.time || obstacle ||
+    c.until !== comptoirWindow(r,host,c.opened).last + 1) {
+    if (c || r.ships.some(f => f.comptoir === true)) closeComptoir(r,
+      c && !obstacle && c.until <= r.time ? "finished" : comptoirClosureFor(obstacle || undefined));
+    return;
+  }
+  const inFlight = r.ships.filter(f => f.comptoir === true);
+  if (!inFlight.length) return;
+  if (inFlight.length > 1 || inFlight.some(f => f.mission !== "trade" ||
+    f.from !== c.land || f.to !== 0 || f.god !== c.owner || f.welcomeCargo ||
+    f.start <= c.opened || f.start > r.time || f.start % tradeCadence ||
+    f.end !== f.arrival || f.arrival !== f.start + crossingTicks(r,host.id,0) ||
+    wholeSeaSecond(f.end) >= c.until))
+    closeComptoir(r,"port");
+}
+
+/** Pure data for the current host’s panel and for the capital, independent of routes. */
+export function comptoirStatus(r: Realm, islandId?: number) {
+  const c = r.comptoir;
+  if (!c || (islandId && islandId !== c.land)) return;
+  const host = r.lands[c.land];
+  if (!host?.known) return;
+  const reason = comptoirPortReason(r, host, c.owner);
+  const last = c.until - 1;
+  if (reason) return {host, last, reason, next: 0, left: 0};
+  const fleet = r.ships.find(f => f.comptoir === true && f.from === host.id);
+  const next = fleet ? wholeSeaSecond(fleet.end) : comptoirWindow(r,host,r.time).first;
+  const left = next <= last ? 1 + Math.floor((last - next) / tradeCadence) : 0;
+  return {host, last, reason, next: left ? next : 0, left};
 }
 
 function navalBusy(r: Realm, id: number) {
@@ -942,7 +1045,7 @@ export type TradeReceipt = Readonly<{
   gold: number;
 }>;
 type ObserveTrade = (receipt: TradeReceipt) => void;
-function route(r: Realm, s: State, l: Land): TradeReceipt {
+function route(r: Realm, s: State, l: Land, fromComptoir = false): TradeReceipt {
   const food = l.kind === 2 ? 16 : 0,
     wood = l.kind === 1 ? 12 : l.kind === 7 ? 6 : 0,
     stone = l.kind === 3 ? 10 : l.kind === 5 || l.kind === 7 ? 6 : 0,
@@ -963,8 +1066,9 @@ function route(r: Realm, s: State, l: Land): TradeReceipt {
     l.town.stone -= 4;
     gold += 5;
   }
-  r.earned += gold;
+  if (!fromComptoir) r.earned += gold;
   r.gold += gold;
+
   return { from: l.id, name: l.name, food, wood, stone, glory, gold };
 }
 type ObserveBattleOutcome = (entry: string) => void;
@@ -1080,6 +1184,15 @@ function settle(
       s.stone += welcomeLoad.stone;
       news(r, WELCOME_DELIVERED);
       note(s, WELCOME_DELIVERED);
+      return;
+    }
+    if (f.comptoir === true) {
+      const current = r.comptoir;
+      if (current?.land === f.from && current.owner === f.god && r.time < current.until &&
+          !comptoirTerms(s,r,port,current.owner) && r.ships.includes(f)) {
+        const receipt = route(r,s,port,true);
+        onTrade?.(receipt);
+      }
       return;
     }
     if (port.route && (port.owner === 0 || allied(r, port))) {
@@ -1270,6 +1383,18 @@ export function advance(
   const r = s.realm;
   if (!r) return;
   r.time++;
+  if (r.comptoir) {
+    const {land,owner,until} = r.comptoir;
+    const port = r.lands[land];
+    const reason = port && comptoirTerms(s,r,port,owner);
+    if (!port || r.time >= until || reason) {
+      const wasCarrying = r.ships.some(f => f.comptoir);
+      closeComptoir(r, reason || !port ? comptoirClosureFor(reason) : "finished");
+      if (port?.known) news(r,"Comptoir fermé · " + port.name +
+        (reason ? " · " + reason : "") +
+        (wasCarrying ? " · Cargaison annulée." : "."));
+    }
+  }
   localLife(s.seed, r);
   if (r.time % 10 === 0) {
     const assault = r.ships.find((f) => f.god === 0 && f.mission === "attack");
@@ -1289,11 +1414,21 @@ export function advance(
     r.pressure--;
     r.relaxAt = r.time + 1200;
   }
-  if (r.time % 200 !== 0) {
+  if (r.time % tradeCadence !== 0) {
     for (const l of r.lands) updateFoodShortage(r, l);
     return;
   }
   r.gold += 2;
+  const contract = r.comptoir;
+  if (contract) {
+    const host = r.lands[contract.land];
+    if (host && !comptoirTerms(s,r,host,contract.owner) &&
+        !r.ships.some(f => f.comptoir === true) &&
+        wholeSeaSecond(r.time + crossingTicks(r,host.id,0)) < contract.until) {
+      sail(r,host.id,0,"trade");
+      r.ships.at(-1)!.comptoir = true;
+    }
+  }
   for (let g = 1; g < gods.length; g++)
     r.energy[g] = Math.min(100, r.energy[g] + 14);
   const colonies = owned(r).length - 1;
@@ -1658,6 +1793,41 @@ export function orders(s: State, id: number, founders?: FoundingCrew) {
       },
       s.level < 4 ? "Village niveau 4" : "",
     );
+  if (r.comptoir?.land === id) {
+    const contract = r.comptoir;
+    const close = add("ferme-comptoir","Comptoir fermé",{},() => closeComptoir(r,"cancelled"));
+    const confirm = close.execute;
+    close.execute = () => contract === r.comptoir ? confirm() : "Le comptoir a changé.";
+  } else if (!own && !friend && l.id) {
+    const quotedOwner = l.owner;
+    const lease = add(
+      "comptoir", "Comptoir signé", { wood: 14, gold: 8 },
+      () => {
+        const window = comptoirWindow(r,l,r.time);
+        r.comptoir = { land: id, owner: quotedOwner, opened: r.time, until: window.last + 1 };
+        r.comptoirUsed = true;
+      },
+      r.comptoir ? "Un comptoir est déjà ouvert" :
+        r.comptoirUsed ? "Concession déjà utilisée" : s.level > 4 ?
+          "Concession proposée au niveau 4 uniquement" : comptoirTerms(s,r,l),
+    );
+    if (!lease.reason) {
+      const window = comptoirWindow(r,l,r.time);
+      const seconds = (tick: number) => Math.ceil((tick - r.time) / 10);
+      lease.detail = "Caisse : " + cargo[l.kind] + " · 4 caisses au plus.\n" +
+        "Port fermé, perdu ou influence sous 60 % : arrêt sans remboursement.\n" +
+        "1re caisse : " + seconds(window.first) +
+        " s · Fin : " + seconds(window.last) + " s (temps de jeu).\n" +
+        "Ni alliance, ni crédit pour Commerce." +
+        (/(bois|pierres|vivres)/.test(cargo[l.kind]) ? "\nLe surplus n’est pas stocké." : "");
+    }
+    const pay = lease.execute;
+    lease.execute = () => lease.reason ||
+      (r.comptoir ? "Un comptoir est déjà ouvert" :
+        r.comptoirUsed ? "Concession déjà utilisée" : s.level > 4 ?
+          "Concession proposée au niveau 4 uniquement" : comptoirTerms(s,r,l,quotedOwner) ||
+        (s.wood < 14 || r.gold < 8 ? "Réserves insuffisantes" : pay()));
+  }
   if (!own) {
     {
       const welcome = offersWelcomeCargo(s, r, l);

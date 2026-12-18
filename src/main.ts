@@ -277,14 +277,15 @@ function modal(
   name: string,
   body: string,
   actions: ModalAction[] = [],
-  opening: boolean | "offensive-confirmation" | "founding-crew" = false,
+  opening: boolean | "offensive-confirmation" | "trade-confirmation" | "founding-crew" = false,
   lead?: ModalLead,
   priority?: string,
 ) {
   game.fx.resetTradeReceipt();
   const openedOnPointerUp = opening === true;
-  const fixedActions = opening === "offensive-confirmation";
-  dialog.toggleAttribute("data-offensive-confirmation", fixedActions);
+  const fixedActions = opening === "offensive-confirmation" || opening === "trade-confirmation";
+  dialog.toggleAttribute("data-offensive-confirmation", opening === "offensive-confirmation");
+  dialog.toggleAttribute("data-trade-confirmation", opening === "trade-confirmation");
   dialog.toggleAttribute("data-founding-crew", opening === "founding-crew");
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;

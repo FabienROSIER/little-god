@@ -8,7 +8,7 @@ import {
   discoveryAnnouncement,
   voyageSeconds,
 } from "./voyage-guide";
-import { tradeReadout } from "./trade-readout";
+import { comptoirReadout, tradeReadout } from "./trade-readout";
 import { foundingBuilding } from "./settlement";
 import "./atlas.css";
 import {
@@ -118,7 +118,7 @@ export function navigation(
       title: string,
       text: string,
       actions?: [string, () => void][],
-      opening?: "offensive-confirmation" | "founding-crew",
+      opening?: "offensive-confirmation" | "trade-confirmation" | "founding-crew",
     ) => void;
   },
 ) {
@@ -441,6 +441,26 @@ export function navigation(
       save(s);
       update();
     };
+    if (key === "comptoir" || key === "ferme-comptoir") {
+      const offer = orders(s, island).find((action) => action.id === key);
+      if (!offer || offer.reason) return;
+      const opening = key === "comptoir";
+      let signed = false;
+      controls.modal(
+        opening ? "Contrat de comptoir" : "Fermer le comptoir",
+        opening
+          ? r.lands[island].name + " · " + offer.cost + ".\n" + offer.detail
+          : "Le contrat s’arrête ici. La cargaison en mer est annulée s’il y en a une. Aucun remboursement, ni nouveau contrat.",
+        [[opening ? "Signer le contrat" : "Confirmer la fermeture", () => {
+          if (signed) return;
+          signed = true;
+          ($("close") as HTMLButtonElement).click();
+          commit();
+        }]],
+        "trade-confirmation",
+      );
+      return;
+    }
     const cancelledOffensive =
       key === "pact" &&
       r.ships.find(
@@ -1196,7 +1216,7 @@ export function navigation(
               "</p>"
             : "";
         if (l.id && !battle) {
-          const commerce = tradeReadout(r, l.id, s.level);
+          const commerce = tradeReadout(r, l.id, s.level, false);
           if (commerce) html += "<p>" + commerce + "</p>";
           html += receipt;
         }
@@ -1270,14 +1290,16 @@ export function navigation(
           html +=
             "<p>" +
             (!stats.routes
-              ? donor
-                ? "Explore les brumes ou fais une offrande à " +
-                  gods[donor.owner] +
-                  " (" +
-                  donor.name +
-                  ") pour recevoir une caisse au port."
-                : "Choisis une île sur la carte. Explore les brumes, puis fonde une colonie ou gagne la confiance d’un voisin."
-              : (tradeReadout(r) ?? "Routes commerciales · " + stats.routes)) +
+              ? r.comptoir
+                ? "Le comptoir n’est pas une route permanente."
+                : donor
+                  ? "Explore les brumes ou fais une offrande à " +
+                    gods[donor.owner] +
+                    " (" +
+                    donor.name +
+                    ") pour recevoir une caisse au port."
+                  : "Choisis une île sur la carte. Explore les brumes, puis fonde une colonie ou gagne la confiance d’un voisin."
+              : (tradeReadout(r, undefined, s.level, false) ?? "Routes commerciales · " + stats.routes)) +
             (r.peace > r.time
               ? "<br>Trêve · " + seconds(r.peace - r.time)
               : "") +
@@ -1449,10 +1471,21 @@ export function navigation(
                 : "Vue rapprochée") +
           "</button>"
         : "";
+      const concession = l.known ? comptoirReadout(r, l.id) : undefined;
+      const charterEntry = !battle && !zoom && s.level === 4 && !concession
+        ? actions.find((a) => a.id === "comptoir" &&
+            (!a.reason || a.reason.startsWith("Manque de ")))
+        : undefined;
+      const charterExit = !battle && !zoom
+        ? actions.find((a) => a.id === "ferme-comptoir" && !a.reason)
+        : undefined;
       html =
         (visit
           ? '<div class="visit-heading">' + heading + zoomButton + "</div>"
           : landHeading) +
+        (concession ? '<p class="income" data-action="comptoir-status" data-comptoir-status>' + concession + "</p>" : "") +
+        (charterEntry ? orderButton({ ...charterEntry, title: "Voir le contrat", detail: undefined }) : "") +
+        (charterExit ? orderButton({ ...charterExit, title: "Fermer le comptoir" }) : "") +
         colonyBrief +
         html;
       // Keep the paid founding choice above observation on short touch panels.
@@ -1528,6 +1561,8 @@ export function navigation(
       for (const a of actions) {
         if (
           a.id.startsWith("reinforce-") ||
+          a.id === "comptoir" ||
+          a.id === "ferme-comptoir" ||
           a === advisedAction ||
           a === charterOption ||
           a === keepOption ||
