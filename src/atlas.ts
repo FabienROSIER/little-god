@@ -15,6 +15,8 @@ import {
   colonyDefenseAdvice,
   defense,
   diplomaticTruceAdvice,
+  firstLandingPriorityCountdown,
+  firstLandingPriorityText,
   risk,
   resistance,
   might,
@@ -204,7 +206,7 @@ export function navigation(
     const r = s.realm;
     const battle =
       r && (warning(r) ?? r.ships.find((f) => activeOffensive(f, r.time)));
-    open(battle?.to ?? 0);
+    open(battle?.to ?? firstLandingPriorityCountdown(s)?.land.id ?? 0);
   };
   const waters = $("waters");
   let drag = 0,
@@ -448,23 +450,39 @@ export function navigation(
     const remaining = assault ? seconds(verdictTick(assault) - at) : "";
     const destination = assault ? r!.lands[assault.to].name : "";
     const combatControl = "⚔ " + destination + " · " + remaining;
+    const priority = firstLandingPriorityCountdown(s);
+    const priorityTime = seconds(priority?.ticks ?? 0);
     port.textContent = danger
       ? "⚠ " + seconds(danger.end - at)
       : combat
         ? combatControl
-        : "⚓ Archipel";
-    port.dataset.compact = combat ? combatControl : s.level < 3 ? "⚓ 3" : "⚓";
+        : priority
+          ? "⚓ Port · " + priorityTime
+          : "⚓ Archipel";
+    port.dataset.compact = combat
+      ? combatControl
+      : priority
+        ? "⚓" + priorityTime.replace(" ", "")
+        : s.level < 3
+          ? "⚓ 3"
+          : "⚓";
     port.setAttribute(
       "aria-label",
       danger
         ? "Archipel · attaque en cours"
         : combat
           ? "Archipel · Combat à " + destination + " · " + remaining
-          : s.level < 3
-            ? "Archipel · disponible au niveau 3"
-            : "Archipel",
+          : priority
+            ? "Archipel · Priorité de fondation à " +
+              priority.land.name +
+              " · " +
+              priorityTime
+            : s.level < 3
+              ? "Archipel · disponible au niveau 3"
+              : "Archipel",
     );
     port.classList.toggle("danger", !!danger);
+    port.toggleAttribute("data-foundation-ready", !!priority?.payable && !danger && !combat);
     if (combat) {
       port.dataset.combat = remaining;
       port.dataset.combatAt = destination;
@@ -1013,6 +1031,13 @@ export function navigation(
           } else html += forceLine;
         }
       }
+      const priorityNote = !battle && firstLandingPriorityText(s, l.id);
+      const priorityBadge = !zoom && priorityNote && priority?.land.id === l.id;
+      const landHeading = priorityBadge
+        ? '<div class="foundation-heading">' +
+          heading +
+          '<span title="' + priorityNote + '">Priorité · ' + priorityTime + "</span></div>"
+        : heading;
       const visit =
         !zoom && !battle && l.known && l.id > 0 && l.owner >= 0 && l.pop > 0;
       const zoomButton = l.known
@@ -1031,7 +1056,7 @@ export function navigation(
       html =
         (visit
           ? '<div class="visit-heading">' + heading + zoomButton + "</div>"
-          : heading) +
+          : landHeading) +
         colonyBrief +
         html;
       // Keep the paid founding choice above observation on short touch panels.
@@ -1039,6 +1064,23 @@ export function navigation(
         ? actions.find((a) => a.id === "settle" && !a.reason)
         : undefined;
       if (settle) html += orderButton(settle);
+      if (priorityNote && !priorityBadge)
+        html += '<p class="income">' + priorityNote + "</p>";
+      if (
+        !battle &&
+        !zoom &&
+        s.level === 3 &&
+        l.id &&
+        l.known &&
+        l.owner > 0 &&
+        r.landingPriority === undefined &&
+        r.lands.filter((port) => port.known).length > 4 &&
+        !voyages.some((f) => f.mission === "explore") &&
+        explorationTarget()
+      ) {
+        // Invite another chart choice, without exposing its owner or launching it.
+        html += '<button data-action="suggest-exploration">Reconnaître une autre terre</button>';
+      }
       if (!zoom && !visit)
         html = battle ? zoomButton + html : html + zoomButton;
       if (!battle && l.known && l.owner >= 0 && zoom)
