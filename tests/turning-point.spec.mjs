@@ -282,12 +282,21 @@ test("recharger l’essai revient à son départ ; quitter relit l’autre ongle
       localStorage.setItem(k, next);
       return next;
     }, key);
+    // A throttled mobile transition may show the menu before WebGL is ready.
+    let delayedBoots = 0;
+    await practice.route(/\/assets\/main-[^/]+\.js(?:\?.*)?$/, async (route) => {
+      delayedBoots++;
+      await new Promise((resolve) => setTimeout(resolve, 6200));
+      await route.continue();
+    });
     await practice.locator("#practice-exit").tap();
     await practice
       .getByRole("dialog")
       .getByRole("button", { name: "Quitter l’essai" })
       .tap();
-    await expect(practice.locator("#resume")).toBeEnabled();
+    await expect(practice.locator("#resume")).toBeEnabled({ timeout: 30000 });
+    await expect(practice.locator("#startup-error")).toBeHidden();
+    expect(delayedBoots).toBe(1);
     expect(await practice.evaluate((k) => localStorage.getItem(k), key)).toBe(
       freshWinner,
     );
