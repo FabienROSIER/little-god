@@ -1,3 +1,4 @@
+import { nextAscension, type AscensionMap } from "./ascension";
 import {
   activeOffensive,
   playerCrossing,
@@ -465,23 +466,37 @@ export function navigation(
         focus?.focus({ preventScroll: true });
       }
     } else if (k === "ascend") {
-      const legacy = (s.legacy ?? 0) + 1;
+      const confirmMap = (choice: AscensionMap) => {
+        const same = choice === "same";
+        controls.modal(
+          "Ascension",
+          (same ? "Même carte d’origine, nouveau village." : "Nouvel archipel, nouveau village.") +
+            "\nConfirmer efface l’unique sauvegarde de campagne." +
+            "\n+10 or à l’ouverture du port par ascension. Records, Aubes et réglages conservés.",
+          [
+            [
+              same ? "Confirmer la revanche" : "Recommencer avec la bénédiction",
+              () => {
+                const next = nextAscension(
+                  s,
+                  choice,
+                  () => crypto.getRandomValues(new Uint32Array(1))[0],
+                );
+                if (!controls.replaceWorld(next))
+                  document.querySelector("article")!.textContent =
+                    "Sauvegarde impossible. Partie conservée.";
+              },
+            ],
+          ],
+        );
+      };
       controls.modal(
         "Ascension",
-        "Remplacer cette partie par un monde inédit ? Tu gagnes 10 or de départ supplémentaires par ascension. Ton royaume actuel sera effacé.",
+        "Continuer garde ton royaume. Repartir remplace l’unique sauvegarde de campagne, après confirmation.",
         [
-          [
-            "Recommencer avec la bénédiction",
-            () => {
-              const next = create(
-                crypto.getRandomValues(new Uint32Array(1))[0],
-              );
-              next.legacy = legacy;
-              if (!controls.replaceWorld(next))
-                document.querySelector("article")!.textContent =
-                  "Sauvegarde impossible. Partie conservée.";
-            },
-          ],
+          ["Continuer cette partie", () => $("close").click()],
+          ["Rejouer cette carte", () => confirmMap("same")],
+          ["Choisir un nouvel archipel", () => confirmMap("new")],
         ],
       );
     } else click(k);
@@ -733,6 +748,8 @@ export function navigation(
             Math.ceil(r.lands.length * 0.8) +
             " îles du royaume",
           "Fonde des colonies ou prends des ports rivaux.",
+          stats.colonies +
+            (stats.colonies === 1 ? " île contrôlée" : " îles contrôlées"),
         ],
         [
           "Foi",
@@ -744,39 +761,48 @@ export function navigation(
             faithKnownIslands +
             " îles connues",
           "Les îles peuplées pèsent plus. La ferveur ne compte pas.",
+          "Influence " + stats.belief + " % · " + known + " îles connues",
         ],
         [
           "Diplomatie",
           allies + (allies === 1 ? " divinité alliée" : " divinités alliées"),
           "Fais alliance avec tous tes rivaux, au moins deux.",
+          allies + (allies === 1 ? " divinité alliée" : " divinités alliées"),
         ],
         [
           "Commerce",
           stats.routes + " / 5 routes · " + r.earned + " / 360 or livré",
           "L’or compte à l’arrivée des caisses.",
+          stats.routes +
+            (stats.routes === 1 ? " route active" : " routes actives") +
+            " · " + r.earned + " or livré au total",
         ],
         [
           "Divinité",
           "Rang " + r.rank + " / 10 · " + r.rituals + " / 10 miracles",
           "",
+          "Rang " + r.rank + " · " + r.rituals + " miracles",
         ],
       ] as const;
       html +=
         '<ul class="victory-paths" aria-label="Progression des victoires">' +
         paths
-          .map(
-            ([name, count, help]) =>
+          .map(([name, count, help, actual]) => {
+            const earned = r.victories.includes(name);
+            return (
               "<li><strong>" +
               name +
+              (earned ? " · Titre acquis" : "") +
               "</strong><span>" +
-              count +
+              (earned ? "Aujourd’hui · " + actual : count) +
               "</span>" +
-              (help ? "<small>" + help + "</small>" : "") +
-              (name === "Foi" && faithExplorationTarget()
+              (!earned && help ? "<small>" + help + "</small>" : "") +
+              (!earned && name === "Foi" && faithExplorationTarget()
                 ? '<button data-action="suggest-exploration">Repérer une terre inconnue</button>'
                 : "") +
-              "</li>",
-          )
+              "</li>"
+            );
+          })
           .join("") +
         "</ul>";
       html +=

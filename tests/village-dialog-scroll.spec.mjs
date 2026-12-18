@@ -44,6 +44,13 @@ test("Le Village et les ressources rouvrent sur le début du texte en paysage", 
     const heading = villageDialog.getByRole("heading", { name: "Hameau" });
     await expect(heading).toBeFocused();
     await expect(article).toContainText(/Champ en chantier/);
+    await expect(article).toContainText("Auréa · Jour 1");
+    await expect(article).not.toContainText("Île 42");
+    expect(
+      await page.evaluate(
+        () => JSON.parse(localStorage.getItem("little-god-v1")).realm,
+      ),
+    ).toBeUndefined();
     await toBottom();
     expect(await scroll()).toBeGreaterThan(0);
     await close.press("Enter");

@@ -1,5 +1,10 @@
 import { atlasBalanceLabels, navigation } from "./atlas";
-import { advance, WELCOME_DELIVERED, WELCOME_CANCELLED } from "./realm";
+import {
+  advance,
+  CAPITAL_NAME,
+  WELCOME_DELIVERED,
+  WELCOME_CANCELLED,
+} from "./realm";
 
 import { arena } from "./arena";
 import {
@@ -548,10 +553,9 @@ function openVillage() {
           " %"
         : wait,
       wish ? "Prière · " + wish.message : "",
-      "Jour " +
+      CAPITAL_NAME +
+        " · Jour " +
         (1 + Math.floor(s.t / 3600)) +
-        " · Île " +
-        s.seed +
         " · " +
         s.people.length +
         " habitants · " +

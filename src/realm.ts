@@ -54,8 +54,9 @@ export const cargo = [
   "25 ferveur et 3 or",
   "20 ferveur et 8 or",
 ];
+export const CAPITAL_NAME = "Auréa";
 const names = [
-  "Auréa",
+  CAPITAL_NAME,
   "Sylve",
   "Miel",
   "Falaises",
