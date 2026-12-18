@@ -446,7 +446,7 @@ export function view(
     camera.bottom = -size / 2;
     camera.updateProjectionMatrix();
     const day = snow ? 0.48 : run ? 0.38 : title ? 1 : sunlight(s.t);
-    lightCycle(sun, hemi, day);
+    lightCycle(sun, hemi, day, !title && !fixed && !world.sites.some((site) => site.fire > 0));
     hearth.intensity = (1 - day) * (14 + Math.sin(clock * 4));
     water.uniforms.time.value = clock;
     water.uniforms.light.value = day;
