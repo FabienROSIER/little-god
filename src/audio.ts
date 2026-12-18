@@ -1,6 +1,7 @@
 let ctx: AudioContext | undefined, main: GainNode;
 export function sound(on: boolean) {
   if (!ctx) {
+    if (!on || typeof AudioContext === "undefined") return;
     const c = (ctx = new AudioContext());
     main = c.createGain();
     main.connect(c.destination);
@@ -34,7 +35,7 @@ export function sound(on: boolean) {
   if (on) void ctx.resume();
 }
 export function tone(f: number, len = 0.34, vol = 0.09) {
-  if (!ctx) return;
+  if (!ctx || main.gain.value === 0) return;
   const c = ctx,
     o = c.createOscillator(),
     g = c.createGain(),

@@ -304,7 +304,8 @@ article {
 }
 @media (max-aspect-ratio: 113/100) {
   #title {
-    align-items: start;
+    block-size: 100dvh;
+    align-items: stretch;
     background: linear-gradient(
       #04263aa6,
       transparent 38%,
@@ -313,8 +314,12 @@ article {
     );
   }
   .brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     width: 100%;
-    margin-top: 4vh;
+    margin-top: max(4vh, env(safe-area-inset-top));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
     font-size: min(12vw, 6.6vh);
   }
   .brand p {
@@ -322,7 +327,7 @@ article {
   }
   .brand p + button:not([hidden]),
   #resume[hidden] + button {
-    margin-top: 48vh;
+    margin-top: auto;
   }
 }
 @media (max-width: 850px), (max-height: 520px) {
@@ -693,4 +698,47 @@ dialog button:disabled {
   border-color: #a48b666a;
   box-shadow: none;
   cursor: default;
+}
+
+#trade-receipt {
+  position: absolute;
+  pointer-events: none;
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: min(154px, 49vw);
+  border: 1px solid #d6bd82a0;
+  border-radius: 6px;
+  padding: 3px 6px 4px;
+  background: #193c41ec;
+  box-shadow: 0 2px 6px #09263066;
+  font-size: 11px;
+  line-height: 1.18;
+}
+#trade-receipt.left {
+  transform: translate(-100%, -50%);
+}
+#trade-receipt::before {
+  content: "";
+  position: absolute;
+  top: 57%;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  border-bottom: 1px solid #d6bd82a0;
+  border-left: 1px solid #d6bd82a0;
+  background: #193c41;
+}
+#trade-receipt.left::before {
+  left: auto;
+  right: -4px;
+  transform: rotate(225deg);
+}
+#trade-receipt strong,
+#trade-receipt span {
+  display: block;
+}
+#trade-receipt strong {
+  color: #ffdd91;
+  font-size: 12px;
 }

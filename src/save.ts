@@ -1,5 +1,5 @@
-import { SUPPORT_CREW, validRealm } from "./realm.ts";
-import type { State } from "./sim";
+import { colonyRecoveryStock, SUPPORT_CREW, validRealm } from "./realm.ts";
+import { VILLAGE_RETURN, type State } from "./sim.ts";
 const key = "little-god-v1";
 export function load(): State | null {
   try {
@@ -15,6 +15,10 @@ export function load(): State | null {
             l.town.people.length !== l.pop)
         )
           delete l.town;
+        if (l.town) {
+          l.town.dry = 0;
+          if (l.town.food >= colonyRecoveryStock(l.pop)) l.crisis = 0;
+        }
       }
       s.realm.ships = s.realm.ships.filter((f) => {
         if (f.mission !== "support") return true;
@@ -42,6 +46,15 @@ export function load(): State | null {
           delete f.founders;
     }
     if (!Number.isSafeInteger(s.legacy)) delete s.legacy;
+    const returnAt = s.resettlementAt;
+    if (
+      returnAt !== undefined &&
+      (!Number.isSafeInteger(returnAt) ||
+        returnAt <= 0 ||
+        returnAt > s.t + VILLAGE_RETURN.time ||
+        s.people.length)
+    )
+      delete s.resettlementAt;
     return s;
   } catch {
     return null;

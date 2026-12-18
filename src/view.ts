@@ -4,13 +4,14 @@ import type { Trial } from "./trial";
 import * as T from "three";
 import { island } from "./island";
 import { decorate, models } from "./models";
-import { effects } from "./fx";
+import { effects, type DebrisStatus } from "./fx";
 import type { State, Person, Site } from "./sim";
 import { height, type Point } from "./world";
 export function view(
   s: State,
   canvas: HTMLCanvasElement,
-  tap: (q: Point, p?: Person | Site, inspectOnly?: Site) => void,
+  tap: (q: Point | undefined, p?: Person | Site, inspectOnly?: Site) => void,
+  reportDebris: (status: DebrisStatus) => void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -43,8 +44,20 @@ export function view(
   scene.add(hemi, sun, hearth);
   const { ground, water, snowCover } = island(scene, s.seed);
   decorate(scene, s, "village");
+  const cargo = document.querySelector<HTMLElement>("#trade-receipt")!,
+    cargoTitle = cargo.querySelector("strong")!,
+    cargoAmount = cargo.querySelector("span")!;
   const update = models(scene),
-    fx = effects(scene, s.seed);
+    fx = effects(
+      scene,
+      s.seed,
+      () => {
+        cargo.hidden = true;
+      },
+      reportDebris,
+    );
+  let shownTrade: ReturnType<typeof fx.tradeReceipt>;
+  let cargoWidth = 0;
   let angle = 0.1,
     tilt = 0.84,
     span = 21,
@@ -58,7 +71,23 @@ export function view(
     Math.max(l, Math.min(v, h));
   let overview = true,
     transition = false;
+  let shadowDirty = true;
+  let frozenShadow:
+    | {
+        world: State;
+        tick: number;
+        x: number;
+        z: number;
+        angle: number;
+        tilt: number;
+        size: number;
+      }
+    | undefined;
+  function invalidateShadows() {
+    shadowDirty = true;
+  }
   function resize() {
+    invalidateShadows();
     if (overview) span = Math.max(23, (21 * innerHeight) / innerWidth);
 
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
@@ -87,6 +116,11 @@ export function view(
   }
   resize();
   window.addEventListener("resize", resize);
+  document.addEventListener("visibilitychange", invalidateShadows);
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
+    "change",
+    invalidateShadows,
+  );
   let shadowTimer = 0;
   renderer.shadowMap.autoUpdate = false;
   const ray = new T.Raycaster(),
@@ -156,7 +190,8 @@ export function view(
       camera,
     );
     const hit = ray.intersectObject(ground)[0];
-    if (!hit) return;
+    // Visible water extends past the terrain used for aiming.
+    if (!hit) return tap(undefined);
     let pick: Site | Person | undefined,
       best = 1;
     for (const v of [...s.people, ...s.sites]) {
@@ -263,6 +298,41 @@ export function view(
       ((1 - projected.y) * innerHeight) / 2,
     ];
   }
+  function drawTradeLabel() {
+    const receipt = fx.tradeReceipt();
+    if (!receipt) return;
+    const [x, y] = project(fx.tradeSpot);
+    // Do not float the name over the HUD when the player aims the camera off the court.
+    if (x < 18 || x > innerWidth - 18 || y < 97 || y > innerHeight - 92) {
+      cargo.hidden = true;
+      return;
+    }
+    const rewritten = shownTrade !== receipt;
+    if (rewritten) {
+      shownTrade = receipt;
+      cargoTitle.textContent =
+        receipt.deliveries === 1
+          ? "Fret · " + receipt.name
+          : receipt.deliveries + " frets reçus";
+      cargoAmount.textContent = [
+        receipt.food && "+" + receipt.food + " vivres",
+        receipt.wood && "+" + receipt.wood + " bois",
+        receipt.stone && "+" + receipt.stone + " pierres",
+        receipt.gold && "+" + receipt.gold + " or",
+        receipt.glory && "+" + receipt.glory + " ferveur",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    if (cargo.hidden || rewritten) {
+      cargo.hidden = false;
+      cargoWidth = cargo.offsetWidth;
+    }
+    const left = innerWidth - x < cargoWidth + 16;
+    cargo.classList.toggle("left", left);
+    cargo.style.left = Math.round(x + (left ? -11 : 11)) + "px";
+    cargo.style.top = Math.round(y) + "px";
+  }
   function render(
     dt: number,
     title: boolean,
@@ -346,12 +416,34 @@ export function view(
       !title && !fixed ? world : undefined,
       size / innerHeight,
     );
-    shadowTimer -= dt;
-    if (shadowTimer <= 0) {
-      renderer.shadowMap.needsUpdate = true;
-      shadowTimer = mode === 2 ? 0 : 0.1;
+    if (paused && ui && !title && !fixed && !transition) {
+      // Paused models and effects do not advance. Zoom can still change their
+      // size, and a restored village or a modal action can change the scene.
+      if (
+        shadowDirty ||
+        frozenShadow?.world !== world ||
+        frozenShadow.tick !== world.t ||
+        frozenShadow.x !== x ||
+        frozenShadow.z !== z ||
+        frozenShadow.angle !== a ||
+        frozenShadow.tilt !== b ||
+        frozenShadow.size !== size
+      ) {
+        renderer.shadowMap.needsUpdate = true;
+        frozenShadow = { world, tick: world.t, x, z, angle: a, tilt: b, size };
+        shadowDirty = false;
+        shadowTimer = 0;
+      }
+    } else {
+      frozenShadow = undefined;
+      shadowTimer -= dt;
+      if (shadowTimer <= 0) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowTimer = mode === 2 ? 0 : 0.1;
+      }
     }
     renderer.render(scene, camera);
+    if (ui && !fixed) drawTradeLabel();
   }
   return {
     render,
@@ -362,6 +454,7 @@ export function view(
     fx,
     home,
     quality,
+    invalidateShadows,
     toggle: () => {
       angle = Math.atan2(Math.sin(angle), Math.cos(angle));
       overview = !overview;

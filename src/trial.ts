@@ -1,4 +1,20 @@
 import { random, type Point } from "./world.ts";
+import type { State } from "./sim.ts";
+
+export function canUseVictoryDawn(
+  village: Pick<State, "dry" | "sites">,
+  win: boolean,
+  stored: boolean,
+  dawns: number,
+) {
+  return (
+    win &&
+    stored &&
+    dawns > 0 &&
+    (village.dry > 0 ||
+      village.sites.some((site) => site.fire > 0 && site.stock >= 0))
+  );
+}
 
 export const counters = [0, 6, 4];
 export const threats = ["Brasier", "Brume", "Colosse"];

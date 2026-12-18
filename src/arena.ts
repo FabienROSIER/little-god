@@ -17,6 +17,7 @@ import "./arena.css";
 import {
   begin,
   beginMirrors,
+  canUseVictoryDawn,
   choose,
   counters,
   meteorCost,
@@ -174,10 +175,10 @@ export function arena(
     }
     card.onkeydown = (event) => {
       if (event.key !== "Tab") return;
-      const first = choices.querySelector<HTMLButtonElement>(
-        "button:first-child",
-      );
-      const last = choices.querySelector<HTMLButtonElement>("button:last-child");
+      const first =
+        choices.querySelector<HTMLButtonElement>("button:first-child");
+      const last =
+        choices.querySelector<HTMLButtonElement>("button:last-child");
       const focused = document.activeElement;
       if (!first || !last) return;
       const wrap = event.shiftKey
@@ -248,6 +249,14 @@ export function arena(
     leave();
     game.fx.burst(3, { x: 0, z: 0 });
     tone(990);
+  }
+  function victoryRelief(
+    win: boolean,
+    stored: boolean,
+  ): [string, () => void][] {
+    return canUseVictoryDawn(s, win, stored, profile.dawns)
+      ? [["Secourir le village · utiliser 1 Aube", applyDawn]]
+      : [];
   }
   function previewWinter(
     back: () => void = leave,
@@ -354,6 +363,8 @@ export function arena(
     clearMarkers();
     game.fx.clear();
     run = mirrors ? beginMirrors(seed) : begin(seed, hard, daily);
+    // These arenas already offer Foudre and Météorite, unlike the winter modes.
+    game.fx.preloadDebris();
     $("arena").setAttribute(
       "aria-label",
       mirrors ? "Failles en miroir" : "La Nuit des failles",
@@ -412,6 +423,7 @@ export function arena(
     const earnedDawn = win && profile.dawns < 3;
     const stored =
       !win || write(Object.assign(profile, mirrorAward(t, profile)));
+    const relief = victoryRelief(win, stored);
     tone(win ? 880 : 110, 0.9);
     menu(
       higher
@@ -432,13 +444,16 @@ export function arena(
         " échos.\n" +
         (win
           ? earnedDawn
-            ? "Aube gagnée. Utilise-la dans les Chroniques."
+            ? relief.length
+              ? "Aube gagnée. Tu peux secourir ton village maintenant ou la garder."
+              : "Aube gagnée. Utilise-la dans les Chroniques."
             : "Réserve d’Aubes pleine."
           : echoes.locked
             ? "Réunis davantage de paires avant le dernier gardien. Tu peux rejouer exactement cette nuit."
             : "Attends les failles jumelles quand tu as le temps ; referme les autres en urgence.") +
         (stored ? "" : "\nStockage local indisponible."),
       [
+        ...relief,
         ["Rejouer les mêmes miroirs", () => start(t.seed, false, false, true)],
         ["Autres défis et récompenses", lobby],
         ["Retour à l’île", leave],
@@ -581,7 +596,11 @@ export function arena(
       return "Cercle presque vide · Ferme la faille seule";
     const ready = t.rifts.find((r) => mirrorLink(t, r)?.state === "ready");
     if (ready)
-      return "Miroir " + linkName(ready.mirror!) + " · Un contre pour les deux premiers sceaux";
+      return (
+        "Miroir " +
+        linkName(ready.mirror!) +
+        " · Un contre pour les deux premiers sceaux"
+      );
     if (pending)
       return "Miroir " + linkName(pending.mirror!) + " · Attends sa sœur";
     return (
@@ -858,6 +877,7 @@ export function arena(
           const category = w.refuge ? "refuge" : "winter";
           profile[category] = winterRecord(w, profile[category]);
           const stored = write(profile);
+          const relief = victoryRelief(win, stored);
           menu(
             w.refuge && !profile.refuge
               ? "RECORD À VALIDER EN GAGNANT"
@@ -879,12 +899,15 @@ export function arena(
                 ? " · " + w.refuge.length + "/" + REFUGE_TARGET + " livraisons"
                 : "") +
               (earnedDawn && stored
-                ? " · Aube gagnée : à utiliser dans les Chroniques du village"
+                ? relief.length
+                  ? " · Aube gagnée : secours immédiat ou mise en réserve"
+                  : " · Aube gagnée : à utiliser dans les Chroniques du village"
                 : win && stored
                   ? " · Réserve d’Aubes pleine"
                   : "") +
               (stored ? "" : " · Stockage indisponible"),
             [
+              ...relief,
               [
                 w.refuge ? "Rejouer le même refuge" : "Rejouer cet hiver",
                 () => beginWinter(w.seed, w.refuge ? "refuge" : "classic"),

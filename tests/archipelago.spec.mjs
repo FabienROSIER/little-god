@@ -43,13 +43,23 @@ for (const defense of [false, true])
         await tap("#seaSpeed");
         await tap("#seaSpeed");
         await action("route");
-        await expect(page.locator("#info")).toContainText("Livraison");
+        const route = page.locator("#info");
+        const realRoute =
+          /Route ouverte · En attente de départ|Prochaine caisse · 16 vivres et 3 or · dans \d+ s/;
+        await expect(route).toContainText(realRoute);
         await tap("#isle");
         await page.setViewportSize({ width: 390, height: 844 });
         await capture("village");
         await resume();
         await tap("#land-1");
-        await expect(page.locator("#info")).toContainText("Livraison");
+        await expect(route).toContainText(realRoute);
+        expect(
+          await page.evaluate(
+            () =>
+              JSON.parse(localStorage.getItem("little-god-v1")).realm.lands[1]
+                .route,
+          ),
+        ).toBe(true);
         await action("zoom");
         await capture("colonie");
         await action("census");

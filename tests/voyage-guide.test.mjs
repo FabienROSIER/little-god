@@ -1,8 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { create } from "../src/sim.ts";
+import { prepareSylve } from "./fixtures/sylve.mjs";
 import { advance, order, realm } from "../src/realm.ts";
 import {
+  activeOffensive,
+  verdictTick,
   playerCrossing,
   voyageSeconds,
   voyageDashes,
@@ -81,4 +84,40 @@ test("L’ancien message d’une sauvegarde est masqué sans toucher à son cont
   assert.equal(r.history[0], old);
   target.known = true;
   assert.equal(publicRealmEntry(r, old), old);
+});
+
+test("Le signal de combat s’allume au vrai débarquement, pas en mer ni après la fin", () => {
+  const town = prepareSylve();
+  const { realm: r } = town;
+  assert.match(order(town, 5, "attack"), /Offensive/);
+  const fleet = r.ships.find((f) => f.mission === "attack");
+  assert.ok(fleet);
+  assert.ok(playerCrossing(fleet, fleet.arrival - 1));
+  assert.equal(activeOffensive(fleet, fleet.arrival - 1), false);
+  assert.equal(activeOffensive(fleet, fleet.arrival), true);
+  assert.equal(playerCrossing(fleet, fleet.arrival), false);
+  assert.equal(activeOffensive(fleet, fleet.end - 1), true);
+  const delayed = { ...fleet, end: Math.ceil(fleet.end / 10) * 10 + 3 };
+  assert.equal(activeOffensive(delayed, delayed.end), true);
+  assert.equal(activeOffensive(delayed, verdictTick(delayed) - 1), true);
+  assert.equal(activeOffensive(delayed, verdictTick(delayed)), false);
+  assert.equal(activeOffensive({ ...fleet, god: 1 }, fleet.arrival), false);
+  for (const mission of ["raid", "trade", "support", "explore"])
+    assert.equal(activeOffensive({ ...fleet, mission }, fleet.arrival), false);
+});
+
+test("Le journal attribue un assaut du joueur repoussé sans écrire Assaut de Vous", () => {
+  const town = prepareSylve();
+  const { realm: r } = town;
+  assert.match(order(town, 5, "attack"), /Offensive/);
+  const fleet = r.ships.find((f) => f.mission === "attack");
+  fleet.strength = 1;
+  fleet.boost = 0;
+  while (r.time < verdictTick(fleet)) advance(town);
+  assert.ok(
+    r.history.some((entry) =>
+      entry.includes("Sylve · Votre assaut a été repoussé."),
+    ),
+  );
+  assert.ok(r.history.every((entry) => !entry.includes("Assaut de Vous")));
 });

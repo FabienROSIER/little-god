@@ -98,12 +98,11 @@ export function localLife(seed: number, r: Realm) {
       (v) => v.stock < 0 && v.built === 1 && v.kind !== "Champ",
     );
     for (const v of s.sites) {
-      if (v.stock >= 0)
-        v.stock = Math.min(12, v.stock + (l.crisis ? 0.002 : 0.014));
-      if (v.kind === "Champ" && v.built === 1 && s.t % 60 === 0 && !l.crisis)
-        s.food += 3;
+      if (v.stock >= 0) v.stock = Math.min(12, v.stock + 0.014);
+      if (v.kind === "Champ" && v.built === 1 && s.t % 60 === 0) s.food += 3;
     }
-    s.dry = l.crisis;
+    // A shortage concerns the granary, not the rain or the next harvest.
+    s.dry = 0;
     const refuge = fighting
       ? buildings.filter((v) => v.kind === "Maison")
       : null;

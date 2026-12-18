@@ -82,8 +82,16 @@ test("Conquête puis révolte si la colonie est abandonnée", () => {
   run(s, 300);
   assert.equal(r.lands[3].owner, 0);
   s.food = 0;
+  // Isolate civil unrest from the simultaneous retaliation opened by the attack.
+  r.next = 999999;
+  r.ships = r.ships.filter((fleet) => fleet.mission !== "raid");
+  const colony = r.lands[3].town;
+  colony.food = 0;
+  colony.sites = colony.sites.filter((site) => site.kind !== "Champ");
+  for (const person of colony.people) person.wait = 1000;
   run(s, 800);
   assert.notEqual(r.lands[3].owner, 0);
+  assert.ok(r.history.some((entry) => entry.includes("Révolte (pénurie)")));
 });
 test("Une coalition peut gagner sans offensive et déclencher le commerce", () => {
   const [s, r] = voyage();
@@ -144,8 +152,12 @@ test("Le bouclier a une recharge commune et les routes fortifiées secourent les
     gold = r.gold;
   l.crisis = 1;
   l.loyalty = 60;
+  l.town.food = 0;
+  for (const person of l.town.people)
+    Object.assign(person, { wait: 1000, hunger: 0 });
   run(s, 170);
   assert.equal(l.crisis, 0);
+  assert.ok(l.town.food >= 16);
   assert.equal(r.gold, gold + 2 - 12);
   assert.ok(l.loyalty >= 80);
 });

@@ -5,6 +5,7 @@ import type { State } from "./sim";
 import { settlement, localSeed } from "./settlement";
 import { height } from "./world";
 import { flags, type Land } from "./realm";
+import { drawWorkshop } from "./workshop-model";
 
 export function province(capital: State, l: Land) {
   const root = new T.Group(),
@@ -51,7 +52,16 @@ export function province(capital: State, l: Land) {
     const { ground, water } = zoom ? close! : small;
     if (l.town) state = l.town;
     if (zoom || changed || t - last > 0.7) {
-      update(state, t, night, dt, l.kind === 7, !zoom);
+      update(
+        state,
+        t,
+        night,
+        dt,
+        l.kind === 7,
+        !zoom,
+        l.kind === 3,
+        l.known && l.kind === 8,
+      );
       last = t;
     }
     previous = zoom;
@@ -95,6 +105,7 @@ export function province(capital: State, l: Land) {
         );
       }
     }
+    drawWorkshop(banner.put, seed, l, zoom);
     banner.flush();
   }
   return { root, draw };

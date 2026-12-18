@@ -1,5 +1,5 @@
 import { navigation } from "./atlas";
-import { advance } from "./realm";
+import { advance, WELCOME_DELIVERED, WELCOME_CANCELLED } from "./realm";
 
 import { arena } from "./arena";
 import {
@@ -11,8 +11,11 @@ import {
   powers,
   costs,
   unlock,
+  BLESSING_SECONDS,
   levels,
-  populate,
+  VILLAGE_RETURN,
+  startVillageReturn,
+  settleVillageReturn,
   BUILD_MATERIALS,
   activeHarvestPriority,
   prioritizeHarvest,
@@ -22,13 +25,16 @@ import {
   type HarvestMaterial,
   type Site,
   type Person,
+  type State,
 } from "./sim";
 import { dist, height, type Point } from "./world";
 import { view } from "./view";
 import { sound, tone } from "./audio";
 import { load, save } from "./save";
+import { loadPreferences, savePreferences } from "./preferences";
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 const dialog = document.querySelector("dialog")!;
+const preferences = loadPreferences();
 const fresh = () => create(crypto.getRandomValues(new Uint32Array(1))[0]);
 const saved = load(),
   s = saved ?? fresh();
@@ -36,24 +42,47 @@ let title = true,
   pause = false,
   speed = 1,
   power = -1,
-  audio = true,
-  quality = 0,
   focus: Person | Site | undefined;
 let message = "",
   until = 0;
+let replacingWorld = false;
+let shownWelcome = s.realm?.welcomeCrate;
 function say(text: string) {
   message = text;
   until = performance.now() + 3200;
 }
 function persist() {
-  if (!title && !save(s)) say("Sauvegarde locale indisponible");
+  if (!title && !replacingWorld && !save(s))
+    say("Sauvegarde locale indisponible");
 }
-function tap(q: Point, pick?: Person | Site, inspectOnly?: Site) {
-  if (!title && el("main").hidden) {
-    el("main").hidden = false;
+function replaceWorld(next: State): boolean {
+  if (replacingWorld) return true;
+  if (!save(next)) return false;
+  // The old document can still render and receive pagehide during navigation.
+  replacingWorld = true;
+  history.replaceState(
+    null,
+    "",
+    location.pathname + location.search + "#nouvelle",
+  );
+  location.reload();
+  return true;
+}
+const landTargetHint = "Visez la terre ferme";
+function tap(q: Point | undefined, pick?: Person | Site, inspectOnly?: Site) {
+  if (title) return;
+  if (el("main").hidden) {
+    if (q) el("main").hidden = false;
     return;
   }
-  if (title || pause || dialog.open) return;
+  if (pause || dialog.open) return;
+  if (!q) {
+    if (power >= 0) {
+      say(landTargetHint);
+      hud();
+    }
+    return;
+  }
   if (power !== -1) {
     const point = pick ?? q;
     if (power === 6 && height(s.seed, point.x, point.z) >= 0.1) {
@@ -111,7 +140,7 @@ function castAt(spell: number, point: Point) {
         ? "Visez un groupe d’habitants"
         : spell === 2 && s.food >= 70 + 70 * s.level
           ? "Grenier plein"
-          : "Visez la terre ferme",
+          : landTargetHint,
     );
     hud();
     return;
@@ -122,10 +151,11 @@ function castAt(spell: number, point: Point) {
   if (s.tutorial === 0) s.tutorial = 1;
   hud();
 }
-const game = view(s, document.querySelector("canvas")!, tap);
-void game.fx.ready.then((physics) => {
-  document.body.dataset.physics = physics ? "ready" : "fallback";
+document.body.dataset.physics = "deferred";
+const game = view(s, document.querySelector("canvas")!, tap, (status) => {
+  document.body.dataset.physics = status;
 });
+if (preferences.quality) game.quality(preferences.quality);
 function burst(i: number, q: Point) {
   game.fx.burst(i, q);
   tone([690, 550, 830, 1046, 118, 65, 215][i], i >= 4 ? 1.4 : 0.6, 0.23);
@@ -134,7 +164,7 @@ function start() {
   title = false;
   el("#title").hidden = true;
   el("main").hidden = false;
-  sound(audio);
+  sound(preferences.audio);
   tone(390);
   game.home();
   persist();
@@ -157,7 +187,7 @@ el("#new").onclick = () => {
   ]);
 };
 type ModalAction = [label: string, run: () => void, disabled?: boolean];
-type ModalLead = { text: string; action: ModalAction };
+type ModalLead = { text?: string; action: ModalAction };
 let ignoreOpeningTap = false;
 dialog.addEventListener(
   "pointerdown",
@@ -192,6 +222,7 @@ function modal(
   openedOnPointerUp = false,
   lead?: ModalLead,
 ) {
+  game.fx.resetTradeReceipt();
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;
   const heading = el("dialog h2");
@@ -213,9 +244,12 @@ function modal(
     return b;
   };
   if (lead) {
-    const introduction = document.createElement("p");
-    introduction.textContent = lead.text;
-    article.prepend(introduction, actionButton(lead.action));
+    article.prepend(actionButton(lead.action));
+    if (lead.text) {
+      const introduction = document.createElement("p");
+      introduction.textContent = lead.text;
+      article.prepend(introduction);
+    }
   }
   for (const action of actions) article.append(actionButton(action));
   const close = el("#close") as HTMLButtonElement;
@@ -271,18 +305,21 @@ function settings() {
         },
       ],
       [
-        "Son · " + (audio ? "Actif" : "Coupé"),
+        "Son · " + (preferences.audio ? "Actif" : "Coupé"),
         () => {
-          audio = !audio;
-          sound(audio);
+          preferences.audio = !preferences.audio;
+          savePreferences(preferences);
+          sound(preferences.audio);
           settings();
         },
       ],
       [
-        "Qualité · " + ["Auto", "Éco", "Haute"][quality],
+        "Qualité · " + ["Auto", "Éco", "Haute"][preferences.quality],
         () => {
-          quality = (quality + 1) % 3;
-          game.quality(quality);
+          preferences.quality =
+            preferences.quality === 0 ? 1 : preferences.quality === 1 ? 2 : 0;
+          savePreferences(preferences);
+          game.quality(preferences.quality);
           settings();
         },
       ],
@@ -382,11 +419,18 @@ el("#journal").onclick = () => {
 };
 const completedHomes = () =>
   s.sites.filter((b) => b.kind === "Maison" && b.built === 1).length;
+const constructionGap = () => ({
+  wood: Math.max(0, BUILD_MATERIALS.wood - s.wood),
+  stone: Math.max(0, BUILD_MATERIALS.stone - s.stone),
+});
+const stoneQuantity = (count: number) =>
+  `${count} pierre${count === 1 ? "" : "s"}`;
 function openVillage() {
   const builder = worksInProgress();
+  const gap = constructionGap();
   const missing = [
-    s.wood < 9 ? 9 - s.wood + " bois" : "",
-    s.stone < 4 ? 4 - s.stone + " pierres" : "",
+    gap.wood ? gap.wood + " bois" : "",
+    gap.stone ? stoneQuantity(gap.stone) : "",
   ].filter(Boolean);
   const wait = missing.length
     ? "Manque pour un chantier : " +
@@ -514,6 +558,7 @@ el("aside").onclick = () => {
   hud();
 };
 const atlas = navigation(s, game, {
+  replaceWorld,
   pause: () => pause,
   speed: () => speed,
   toggle: () => el("#pause").click(),
@@ -597,10 +642,28 @@ hint.onclick = () => {
     return;
   }
   if (!s.people.length) {
-    populate(s, 8);
-    s.food += 25;
-  } else if (power >= 0) power = -1;
-  else if (performance.now() >= until) return openVillage();
+    if (s.resettlementAt !== undefined) return;
+    if (s.food < VILLAGE_RETURN.food) {
+      if (s.energy >= costs[2] && power !== 2) buttons[2].click();
+      return;
+    }
+    if (startVillageReturn(s)) {
+      power = -1;
+      until = 0;
+      persist();
+      hud();
+    }
+    return;
+  }
+  if (power >= 0) power = -1;
+  else if (performance.now() >= until) {
+    if (hint.hasAttribute("data-stone-shortcut")) {
+      // Give the native dialog an explicit return target, including after a touch.
+      hint.focus({ preventScroll: true });
+      return openResource(3);
+    }
+    return openVillage();
+  }
   until = 0;
   hud();
 };
@@ -700,7 +763,7 @@ function openResource(index: number) {
       " places dans les maisons achevées.\n\n" +
       (people
         ? blocked
-        : "L’île est vide : utilise Repeupler l’île pour retrouver des habitants.");
+        : "L’île est vide : prépare l’accueil d’arrivants depuis le bouton du village.");
     if (s.dry && people) castShortcut("Préparer la pluie", 0);
   } else if (index === 1) {
     detail =
@@ -833,8 +896,11 @@ function openResource(index: number) {
       .map((threshold, i) => ({ threshold, i }))
       .filter(({ threshold }) => threshold > s.glory)
       .sort((a, b) => a.threshold - b.threshold)[0];
-    detail =
-      (next
+    const wish = request(s);
+    const blessBuilders = wish?.i === 3 && !wish.pending;
+    const summary = blessBuilders
+      ? `Bénis les bâtisseurs : ${costs[3]} énergie pour ${BLESSING_SECONDS} s de travail accéléré.`
+      : next
         ? value +
           " / " +
           next.threshold +
@@ -843,16 +909,24 @@ function openResource(index: number) {
           " (" +
           costs[next.i] +
           " énergie par lancer)."
-        : value +
-          " de ferveur · Tous les pouvoirs du village sont débloqués.") +
+        : value + " de ferveur · Tous les pouvoirs du village sont débloqués.";
+    detail =
+      summary +
       "\n\nLa croyance des habitants fait monter la ferveur. Exaucer une prière au bon moment peut en donner 8." +
       "\n\nSur l’île, la ferveur débloque et l’énergie paie les sorts." +
       (s.level >= 3
         ? " Les grands miracles de l’archipel dépensent aussi de la ferveur."
         : "");
-    const wish = request(s);
     if (wish && !wish.pending)
-      castShortcut("Préparer le pouvoir de la prière", wish.i);
+      castShortcut(
+        blessBuilders
+          ? "Préparer la bénédiction"
+          : "Préparer le pouvoir de la prière",
+        wish.i,
+      );
+    // Keep the requested prayer reachable even when the explanation scrolls.
+    const action = actions.shift();
+    return modal(labels[index], detail, actions, false, action && { action });
   }
   modal(labels[index], detail, actions);
 }
@@ -881,8 +955,23 @@ el("#balance").innerHTML = resources(
   ],
   [...labels.slice(0, 4), "Or", "Énergie", "Ferveur"],
 );
+const debrisPowers = [4, 5];
 function hud() {
+  if (
+    !title &&
+    !el("main").hidden &&
+    debrisPowers.some((i) => s.glory >= unlock[i] && s.energy >= costs[i])
+  )
+    game.fx.preloadDebris();
+  // Menus can change the village without advancing its tick, including after a challenge.
+  game.invalidateShadows();
   atlas.update();
+  const welcome = s.realm?.welcomeCrate;
+  if (!title && !pause && !atlas.active() && welcome !== shownWelcome) {
+    if (welcome === "delivered") say(WELCOME_DELIVERED);
+    else if (welcome === "cancelled") say(WELCOME_CANCELLED);
+    shownWelcome = welcome;
+  }
   const close = game.wide();
   el("#home").textContent = close ? "⊕" : "⌖";
   el("#home").setAttribute(
@@ -965,23 +1054,56 @@ function hud() {
 
   el("#energy span").style.width = s.energy + "%";
   el("#energy b").textContent = "ϟ " + Math.floor(s.energy) + " / 100";
+  const pendingHome = s.sites.some(
+    (site) => site.kind === "Maison" && site.built < 1,
+  );
   const villagePlanHint =
     wish?.i !== 0 &&
     wish?.i !== 2 &&
     canChooseVillagePlan(s) &&
-    (s.level === 2 ||
-      s.sites.some((site) => site.kind === "Maison" && site.built < 1))
+    (s.level === 2 || pendingHome)
       ? "Prochain chantier · Choisir ›"
       : undefined;
+  const showingMessage = performance.now() < until;
+  const gap = constructionGap();
+  const stoneHint =
+    s.people.length &&
+    s.level === 1 &&
+    s.tutorial < 3 &&
+    !wish &&
+    !building &&
+    !pendingHome &&
+    !villagePlanHint &&
+    !pause &&
+    !showingMessage &&
+    power < 0 &&
+    !gap.wood &&
+    gap.stone > 0
+      ? `Il manque ${stoneQuantity(gap.stone)} · Récolte ›`
+      : undefined;
+  hint.toggleAttribute("data-stone-shortcut", !!stoneHint);
   hint.textContent = !s.people.length
-    ? "Repeupler l’île"
+    ? pause
+      ? "Temps suspendu · reprendre"
+      : s.resettlementAt !== undefined
+        ? "Arrivée de 4 habitants · " +
+          Math.ceil(Math.max(0, s.resettlementAt - s.t) / 10) +
+          " s"
+        : s.food >= VILLAGE_RETURN.food
+          ? "Accueillir 4 arrivants · 8 vivres · 12 s"
+          : s.energy < costs[2]
+            ? "Nourriture · 18 énergie requise"
+            : power === 2
+              ? "Nourriture · touche la terre"
+              : "Préparer Nourriture · 8 vivres requis"
     : pause
       ? "Temps suspendu"
-      : performance.now() < until
+      : showingMessage
         ? message
         : power >= 0
           ? powers[power] + " · " + guide[power] + "  ×"
           : (villagePlanHint ??
+            stoneHint ??
             [
               "Pouvoir : choisis une icône, puis touche l’île · Aide",
               "Touche un habitant ou une maison · Aide",
@@ -1020,8 +1142,11 @@ ${p.fire ? "En feu · " + Math.ceil(p.fire / 10) + " s" : (p.ruinsUntil ?? 0) > 
 setInterval(persist, 20000);
 window.addEventListener("pagehide", persist);
 document.onvisibilitychange = () => {
-  if (document.hidden) persist();
-  if (!title) sound(audio && !document.hidden);
+  if (document.hidden) {
+    game.fx.resetTradeReceipt();
+    persist();
+  }
+  if (!title) sound(preferences.audio && !document.hidden);
 };
 window.addEventListener("keydown", (e) => {
   if (title || dialog.open) return;
@@ -1072,10 +1197,19 @@ function frame(now: number) {
     game.adapt(dt);
     const entries = s.log[0],
       population = s.people.length;
+    const atSea = atlas.active(),
+      onTrade = !atSea && !el("main").hidden ? game.fx.receiveTrade : undefined;
+    let villageReturned = false;
     acc += dt * speed;
     while (acc >= 0.1) {
-      tick(s, atlas.active() ? undefined : burst);
-      advance(s);
+      tick(s, atSea ? undefined : burst);
+      const arrived = settleVillageReturn(s);
+      advance(s, onTrade, atSea ? atlas.receiveBattleOutcome : undefined);
+      if (arrived) {
+        villageReturned = true;
+        say("Quatre arrivants au village");
+        persist();
+      }
       acc -= 0.1;
     }
     if (population < s.people.length) tone(990);
@@ -1086,7 +1220,7 @@ function frame(now: number) {
     )
       say(s.log[0]);
     if (s.level > 1 && s.tutorial === 2) s.tutorial = 3;
-    if (now - ui > 200) {
+    if (villageReturned || now - ui > 200) {
       hud();
       ui = now;
     }

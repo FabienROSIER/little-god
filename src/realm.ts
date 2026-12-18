@@ -6,8 +6,8 @@ import {
   settlement,
   localSeed,
 } from "./settlement.ts";
-import type { State, Person } from "./sim.ts";
-import { UNKNOWN_VOYAGE } from "./voyage-guide.ts";
+import { note, type State, type Person } from "./sim.ts";
+import { UNKNOWN_VOYAGE, verdictTick } from "./voyage-guide.ts";
 
 export const gods = ["Vous", "Soléa", "Néréos", "Kharos", "Sylva", "Umbra"];
 export const temper = [
@@ -94,6 +94,7 @@ const supportPerPerson = 2;
 const maxDetachments = 2;
 export type Fleet = {
   founders?: Person[];
+  welcomeCargo?: true;
   detachment?: Detachment;
   intervention?: "grace" | "surge";
   invoked?: number;
@@ -126,10 +127,19 @@ export type Realm = {
   legacy: number;
   energy: number[];
   cooldown: number;
+  welcomeCrate?: "underway" | "delivered" | "cancelled";
   shieldReady?: number;
   pressure?: number;
   relaxAt?: number;
 };
+const welcomeLoad = { wood: 4, stone: 2 } as const;
+export const WELCOME_LOAD_LABEL = `+${welcomeLoad.wood} bois, +${welcomeLoad.stone} pierres`;
+export const WELCOME_DELIVERED =
+  "Caisse de bienvenue reçue au port · " + WELCOME_LOAD_LABEL;
+export const WELCOME_CANCELLED =
+  "Caisse de bienvenue annulée · port inaccessible";
+const welcomeInfluence = 60;
+const offeringInfluence = 25;
 const channelWidth = 8.44;
 const archipelagoShapes = [
   [
@@ -290,6 +300,47 @@ function news(r: Realm, msg: string) {
   r.history.unshift(msg);
   if (r.history.length > 14) r.history.pop();
 }
+function receivingPortOpen(s: State, r: Realm) {
+  return s.level >= 3 && s.people.length > 0 && r.lands[0].owner === 0;
+}
+export function offersWelcomeCargo(s: State, r: Realm, from: Land) {
+  return (
+    s.level === 3 &&
+    !r.welcomeCrate &&
+    from.known &&
+    from.owner > 0 &&
+    from.faith < welcomeInfluence &&
+    from.faith + offeringInfluence >= welcomeInfluence &&
+    receivingPortOpen(s, r)
+  );
+}
+const reliefFood = 16;
+const defensiveReinforce = 18;
+const shieldDuration = 600;
+export const colonyRecoveryStock = (population: number) =>
+  2 * Math.max(1, population);
+
+function updateFoodShortage(r: Realm, l: Land) {
+  const town = l.town;
+  if (!town || l.owner !== 0 || !l.id) return;
+  if (l.crisis) {
+    if (town.food >= colonyRecoveryStock(l.pop)) {
+      l.crisis = 0;
+      news(r, l.name + " · Réserves rétablies.");
+    }
+  } else if (town.food < Math.max(1, l.pop)) {
+    l.crisis = 1;
+    news(
+      r,
+      l.name +
+        " · Pénurie : " +
+        town.food +
+        " vivres pour " +
+        l.pop +
+        " habitants.",
+    );
+  }
+}
 export const hostile = (f: Fleet) =>
   f.mission === "raid" || f.mission === "attack";
 export function warning(r: Realm) {
@@ -308,7 +359,7 @@ export function defense(l: Land, r: Realm) {
 }
 function reinforces(
   support: Fleet,
-  assault: Fleet,
+  assault: Pick<Fleet, "to" | "start">,
 ): support is Fleet & { detachment: Detachment } {
   return (
     support.mission === "support" &&
@@ -329,30 +380,105 @@ function stillOffersSupport(
 export function resistance(l: Land, r: Realm, f: Fleet) {
   const bonus =
     f.intervention === "grace" ? 7 : f.intervention === "surge" ? 18 : 0;
-  const reinforcement =
-    f.god === 0 && f.mission === "attack"
-      ? r.ships.reduce(
-          (sum, ship) =>
-            reinforces(ship, f) &&
-            ship.arrival <= Math.min(r.time, f.end) &&
-            stillOffersSupport(r, ship)
-              ? sum + ship.detachment.crew.length * supportPerPerson
-              : sum,
-          0,
-        )
-      : 0;
-  const force = Math.max(
-    0,
-    f.strength + f.boost + reinforcement + (f.god === 0 ? bonus : 0),
-  );
+  let arrived = 0;
+  let pending = 0;
+  const support: Fleet[] = [];
+  if (f.god === 0 && f.mission === "attack")
+    for (const ship of r.ships) {
+      if (
+        !reinforces(ship, f) ||
+        ship.arrival > f.end ||
+        !stillOffersSupport(r, ship)
+      )
+        continue;
+      support.push(ship);
+      const power = ship.detachment.crew.length * supportPerPerson;
+      if (ship.arrival <= r.time) arrived += power;
+      else pending += power;
+    }
+  const base = f.strength + f.boost + (f.god === 0 ? bonus : 0);
+  const force = Math.max(0, base + arrived);
   const guard = defense(l, r) + (l.owner === 0 ? bonus : 0);
-  const protectedUntilEnd = l.shield > Math.ceil(f.end / 10) * 10;
+  const protectedUntilEnd = l.shield > verdictTick(f);
   return {
     force,
+    projectedForce: Math.max(0, base + arrived + pending),
+    support,
     guard,
     protectedUntilEnd,
     repelled: protectedUntilEnd || force <= guard,
   };
+}
+// Read the same orders as the buttons; preview their effects without acting.
+export function colonyDefenseAdvice(
+  l: Land,
+  r: Realm,
+  f: Fleet,
+  actions: readonly Order[],
+): { action?: "build" | "defend" | "shield"; text: string } | undefined {
+  if (
+    !l.id ||
+    !l.known ||
+    l.owner !== 0 ||
+    f.to !== l.id ||
+    f.mission !== "raid" ||
+    f.god === 0 ||
+    r.pacts.includes(f.god) ||
+    r.time >= verdictTick(f) ||
+    resistance(l, r, f).repelled
+  )
+    return;
+
+  const available = (id: Order["id"]) =>
+    actions.some((a) => a.id === id && !a.reason);
+  if (
+    available("build") &&
+    resistance({ ...l, fort: l.fort + 1 }, r, f).repelled
+  )
+    return { action: "build", text: "À forces actuelles, un fort suffit." };
+  if (
+    available("defend") &&
+    resistance(l, r, { ...f, boost: f.boost - defensiveReinforce }).repelled
+  )
+    return {
+      action: "defend",
+      text: "À forces actuelles, les Renforts suffisent.",
+    };
+  if (
+    available("shield") &&
+    resistance({ ...l, shield: r.time + shieldDuration }, r, f)
+      .protectedUntilEnd
+  )
+    return { action: "shield", text: "Le Bouclier couvrirait ce raid." };
+  if (l.shield > r.time)
+    return { text: "Le Bouclier ne couvre pas la fin de ce raid." };
+}
+// Only report threats the player can already see; this does not change a raid.
+export function diplomaticTruceAdvice(
+  s: State,
+): { port: Land; action: Order } | undefined {
+  const r = s.realm;
+  if (!r || r.peace > r.time) return;
+  const rivals = r.lands.filter((l) => l.owner > 0);
+  if (new Set(rivals.map((l) => l.owner)).size !== 2) return;
+  const danger = r.ships.find((f) => {
+    const port = r.lands[f.to];
+    return (
+      f.mission === "raid" &&
+      f.god > 0 &&
+      f.start <= r.time &&
+      Math.ceil(f.end / 10) * 10 > r.time &&
+      r.lands[f.from]?.known &&
+      port?.known &&
+      port.owner > 0 &&
+      port.owner !== f.god &&
+      rivals.filter((l) => l.owner === port.owner).length === 1 &&
+      !resistance(port, r, f).repelled
+    );
+  });
+  if (!danger) return;
+  const action = orders(s, 0).find((o) => o.id === "peace" && !o.reason);
+  if (action) return { port: r.lands[danger.to], action };
 }
 export function risk(s: State, l: Land, r: Realm) {
   const diff = might(s) - defense(l, r);
@@ -379,6 +505,14 @@ function crossingTicks(r: Realm, from: number, to: number) {
     ? Math.floor(duration / 2)
     : duration;
 }
+function voyageWindow(r: Realm, from: number, to: number, mission: Mission) {
+  const arrival = r.time + crossingTicks(r, from, to);
+  return {
+    start: r.time,
+    arrival,
+    end: arrival + (mission === "attack" || mission === "raid" ? 100 : 0),
+  };
+}
 function sail(
   r: Realm,
   from: number,
@@ -387,20 +521,24 @@ function sail(
   strength = 0,
 ) {
   const god = r.lands[from].owner;
-  const arrival = r.time + crossingTicks(r, from, to);
   r.ships.push({
     from,
     to,
     mission,
     god,
-    start: r.time,
-    arrival,
-    end: arrival + (["attack", "raid"].includes(mission) ? 100 : 0),
+    ...voyageWindow(r, from, to, mission),
     strength,
     boost: 0,
   });
 }
-function supportOptions(r: Realm, assault: Fleet) {
+const fasterSupport = (
+  a: { home: Land; travel: number },
+  b: { home: Land; travel: number },
+) => a.travel - b.travel || a.home.id - b.home.id;
+function supportOptions(
+  r: Realm,
+  assault: Pick<Fleet, "to" | "start" | "end">,
+) {
   if (
     assault.end <= r.time ||
     r.ships.filter((ship) => reinforces(ship, assault)).length >= maxDetachments
@@ -433,13 +571,30 @@ function supportOptions(r: Realm, assault: Fleet) {
                   : "";
       return { home, travel, crew, reason };
     })
-    .sort((a, b) => a.travel - b.travel || a.home.id - b.home.id);
+    .sort(fasterSupport);
   // One legible offer from your own ports and one from an ally, if available.
   return [true, false].flatMap((controlled) => {
     const group = options.filter((o) => (o.home.owner === 0) === controlled);
     const option = group.find((o) => !o.reason) ?? group[0];
     return option ? [option] : [];
   });
+}
+function closestOffensiveSupport(r: Realm, to: number) {
+  const [option] = supportOptions(r, {
+    to,
+    ...voyageWindow(r, 0, to, "attack"),
+  })
+    .filter((candidate) => !candidate.reason)
+    .sort(fasterSupport);
+  if (!option) return;
+  return {
+    id: option.home.id,
+    name: option.home.name,
+    travel: option.travel,
+    inhabitants: SUPPORT_CREW,
+    food: supportFood,
+    force: SUPPORT_CREW * supportPerPerson,
+  };
 }
 function turnSupport(r: Realm, ship: Fleet) {
   const team = ship.detachment;
@@ -481,15 +636,26 @@ function progress(s: State, r: Realm) {
       news(r, "Victoire · " + title + " ! Ascension disponible.");
     }
 }
-function route(r: Realm, s: State, l: Land) {
-  const yieldGold = [0, 3, 3, 4, 8, 4, 10, 5, 3, 8][l.kind];
-  if (l.kind === 1) s.wood += 12;
-  if (l.kind === 2) s.food += 16;
-  if (l.kind === 3) s.stone += 10;
-  if (l.kind === 5 || l.kind === 7) s.stone += 6;
-  if (l.kind === 7) s.wood += 6;
-  if (l.kind === 8) s.glory += 25;
-  if (l.kind === 9) s.glory += 20;
+export type TradeReceipt = Readonly<{
+  from: number;
+  name: string;
+  food: number;
+  wood: number;
+  stone: number;
+  glory: number;
+  gold: number;
+}>;
+type ObserveTrade = (receipt: TradeReceipt) => void;
+function route(r: Realm, s: State, l: Land): TradeReceipt {
+  const food = l.kind === 2 ? 16 : 0,
+    wood = l.kind === 1 ? 12 : l.kind === 7 ? 6 : 0,
+    stone = l.kind === 3 ? 10 : l.kind === 5 || l.kind === 7 ? 6 : 0,
+    glory = l.kind === 8 ? 25 : l.kind === 9 ? 20 : 0;
+  let gold = [0, 3, 3, 4, 8, 4, 10, 5, 3, 8][l.kind];
+  s.wood += wood;
+  s.food += food;
+  s.stone += stone;
+  s.glory += glory;
   if (
     l.owner === 0 &&
     l.workshop &&
@@ -499,13 +665,20 @@ function route(r: Realm, s: State, l: Land) {
   ) {
     l.town.wood -= 8;
     l.town.stone -= 4;
-    r.earned += 5;
-    r.gold += 5;
+    gold += 5;
   }
-  r.earned += yieldGold;
-  r.gold += yieldGold;
+  r.earned += gold;
+  r.gold += gold;
+  return { from: l.id, name: l.name, food, wood, stone, glory, gold };
 }
-function settle(s: State, r: Realm, f: Fleet) {
+type ObserveBattleOutcome = (entry: string) => void;
+function settle(
+  s: State,
+  r: Realm,
+  f: Fleet,
+  onTrade?: ObserveTrade,
+  onBattle?: ObserveBattleOutcome,
+) {
   const l = r.lands[f.to],
     name = l.name;
   if (f.mission === "support") {
@@ -536,15 +709,44 @@ function settle(s: State, r: Realm, f: Fleet) {
   }
   if (f.mission === "trade") {
     const port = r.lands[f.from];
-    if (port.route && (port.owner === 0 || allied(r, port))) route(r, s, port);
+    if (f.welcomeCargo === true) {
+      if (r.welcomeCrate !== "underway") return;
+      if (!receivingPortOpen(s, r) || port.owner !== f.god) {
+        r.welcomeCrate = "cancelled";
+        const msg =
+          WELCOME_CANCELLED +
+          " · " +
+          (!receivingPortOpen(s, r) ? r.lands[0].name : port.name);
+        news(r, msg);
+        note(s, msg);
+        return;
+      }
+      r.welcomeCrate = "delivered";
+      s.wood += welcomeLoad.wood;
+      s.stone += welcomeLoad.stone;
+      news(r, WELCOME_DELIVERED);
+      note(s, WELCOME_DELIVERED);
+      return;
+    }
+    if (port.route && (port.owner === 0 || allied(r, port))) {
+      const receipt = route(r, s, port);
+      if (f.to === 0) onTrade?.(receipt);
+    }
     return;
   }
   if (f.mission === "resupply") {
     if (l.owner === 0) {
       l.loyalty = Math.min(100, l.loyalty + 40);
-      l.crisis = 0;
-      townFor(s.seed, l).food += 16;
-      news(r, name + " ravitaillée.");
+      townFor(s.seed, l).food += reliefFood;
+      updateFoodShortage(r, l);
+      news(
+        r,
+        name +
+          " ravitaillée · +" +
+          reliefFood +
+          " vivres." +
+          (l.crisis ? " Réserves encore basses." : ""),
+      );
     }
     return;
   }
@@ -567,18 +769,29 @@ function settle(s: State, r: Realm, f: Fleet) {
     (l.owner === 0 && r.pacts.includes(f.god))
   )
     return;
+  const involvesPlayer = f.god === 0 || l.owner === 0;
+  const reportBattle = (entry: string) => {
+    news(r, entry);
+    if (involvesPlayer) onBattle?.(entry);
+  };
   const { repelled } = resistance(l, r, f);
   if (repelled) {
     if (f.intervention === "grace" && l.owner === 0 && l.id)
       l.loyalty = Math.min(100, l.loyalty + 20);
-    if (l.known) news(r, name + " · Assaut de " + gods[f.god] + " repoussé.");
+    if (l.known)
+      reportBattle(
+        name +
+          (f.god === 0
+            ? " · Votre assaut a été repoussé."
+            : " · Assaut de " + gods[f.god] + " repoussé."),
+      );
     return;
   }
   if (l.id === 0) {
     s.food = Math.floor(s.food * 0.65);
     s.wood = Math.floor(s.wood * 0.65);
     r.gold = Math.floor(r.gold * 0.75);
-    news(r, "Capitale pillée ! Réserves et or perdus.");
+    reportBattle("Capitale pillée ! Réserves et or perdus.");
     return;
   }
   if (f.god === 0) {
@@ -598,13 +811,14 @@ function settle(s: State, r: Realm, f: Fleet) {
   l.fort = Math.max(0, l.fort - 1);
   l.crisis = 0;
   if (l.known)
-    news(
-      r,
-      (lost ? "Colonie perdue · " : "") +
-        name +
-        " passe sous la bannière de " +
-        gods[f.god] +
-        ".",
+    reportBattle(
+      f.god === 0
+        ? name + " passe sous ta bannière."
+        : (lost ? "Colonie perdue · " : "") +
+            name +
+            " passe sous la bannière de " +
+            gods[f.god] +
+            ".",
     );
 }
 function rivalTurn(s: State, r: Realm) {
@@ -669,7 +883,11 @@ function rivalTurn(s: State, r: Realm) {
     news(r, "⚠ " + gods[god] + " attaque " + target.name + " !");
   }
 }
-export function advance(s: State) {
+export function advance(
+  s: State,
+  onTrade?: ObserveTrade,
+  onBattle?: ObserveBattleOutcome,
+) {
   const r = s.realm;
   if (!r) return;
   r.time++;
@@ -681,7 +899,8 @@ export function advance(s: State) {
         if (!assault || !reinforces(f, assault) || !stillOffersSupport(r, f))
           turnSupport(r, f);
       }
-    for (const f of r.ships) if (r.time >= f.end) settle(s, r, f);
+    for (const f of r.ships)
+      if (r.time >= f.end) settle(s, r, f, onTrade, onBattle);
     r.ships = r.ships.filter((f) => r.time < f.end);
     progress(s, r);
     if (r.time >= r.next) rivalTurn(s, r);
@@ -690,7 +909,10 @@ export function advance(s: State) {
     r.pressure--;
     r.relaxAt = r.time + 1200;
   }
-  if (r.time % 200 !== 0) return;
+  if (r.time % 200 !== 0) {
+    for (const l of r.lands) updateFoodShortage(r, l);
+    return;
+  }
   r.gold += 2;
   for (let g = 1; g < gods.length; g++)
     r.energy[g] = Math.min(100, r.energy[g] + 14);
@@ -704,8 +926,14 @@ export function advance(s: State) {
     }
     if (l.route && (l.owner === 0 || allied(r, l))) sail(r, l.id, 0, "trade");
     if (l.owner !== 0) continue;
+    const town = townFor(s.seed, l);
     const upkeep = 2 + Math.floor(l.pop / 10);
-    // A staffed trading post can buy emergency supplies once loyalty drops.
+    if (s.food >= upkeep) {
+      s.food -= upkeep;
+      town.food += upkeep;
+    }
+    updateFoodShortage(r, l);
+    // A staffed trading post buys actual food, not an unconditional cure.
     if (
       l.route &&
       l.fort >= 2 &&
@@ -715,34 +943,29 @@ export function advance(s: State) {
       !r.ships.some((f) => f.to === l.id && f.mission === "resupply")
     ) {
       r.gold -= 12;
-      l.crisis = 0;
+      town.food += reliefFood;
       l.loyalty += 20;
-      news(r, l.name + " · Secours par la route commerciale (12 or).");
+      updateFoodShortage(r, l);
+      news(
+        r,
+        l.name + " · Secours commercial : +" + reliefFood + " vivres (12 or).",
+      );
     }
-    const hungry = s.food < upkeep;
-    if (!hungry) {
-      s.food -= upkeep;
-      townFor(s.seed, l).food += upkeep;
-    }
+    const severeShortage = town.food * 2 < l.pop;
+    const stability = l.fort + Number(l.route) * 2 - Math.max(1, colonies - 2);
     l.loyalty = Math.min(
       100,
-      l.loyalty +
-        (hungry
-          ? -18
-          : l.fort + Number(l.route) * 2 - Math.max(1, colonies - 2)) -
-        (l.crisis ? 8 : 0),
+      l.loyalty + (severeShortage ? -18 : stability - (l.crisis ? 8 : 0)),
     );
     if (l.loyalty <= 0) {
+      const cause = l.crisis ? "pénurie" : "défiance";
       l.workshop = false;
       l.owner = 1 + Math.floor(random(r) * 5);
       l.faith = 20;
       l.loyalty = 70;
       l.route = false;
       l.crisis = 0;
-      news(r, l.name + " se soulève et quitte le royaume !");
-    } else if (!l.crisis && random(r) < 0.055) {
-      l.crisis = 1;
-      news(r, l.name + " en pénurie. Envoyez des vivres !");
+      news(r, l.name + " · Révolte (" + cause + "). Route fermée.");
     }
   }
 }
@@ -751,6 +974,8 @@ export type Order = {
   title: string;
   cost: string;
   reason: string;
+  detail?: string;
+  supportPreview?: () => ReturnType<typeof closestOffensiveSupport>;
   execute: () => string;
 };
 export function orders(s: State, id: number) {
@@ -789,7 +1014,7 @@ export function orders(s: State, id: number) {
       )
         reason =
           k === "glory" ? "Conserver 85 ferveur" : "Manque de " + costNames[k];
-    items.push({
+    const item: Order = {
       id: key,
       title,
       cost,
@@ -809,7 +1034,9 @@ export function orders(s: State, id: number) {
         progress(s, r);
         return r.history[0];
       },
-    });
+    };
+    items.push(item);
+    return item;
   }
   function miracle(
     key: string,
@@ -925,10 +1152,10 @@ export function orders(s: State, id: number) {
   if (own && target) {
     add(
       "defend",
-      "Renforts · −18 force adverse",
+      "Renforts · −" + defensiveReinforce + " force adverse",
       { stone: 10, food: 12 },
       () => {
-        target.boost -= 18;
+        target.boost -= defensiveReinforce;
       },
       resistance(l, r, target).protectedUntilEnd
         ? "Bouclier actif"
@@ -941,7 +1168,7 @@ export function orders(s: State, id: number) {
     add(
       "supply",
       "Ravitailler · +16 vivres et +40 loyauté",
-      { food: 16 },
+      { food: reliefFood },
       () => sail(r, 0, id, "resupply"),
       r.ships.some((f) => f.to === id && f.mission === "resupply")
         ? "En route"
@@ -1001,15 +1228,33 @@ export function orders(s: State, id: number) {
     );
   if (!own) {
     {
+      const welcome = offersWelcomeCargo(s, r, l);
+      const arrival = Math.ceil((r.time + crossingTicks(r, id, 0)) / 10) * 10;
       add(
-        "aid",
-        "Offrande · +25 influence",
+        welcome ? "aid-welcome" : "aid",
+        welcome ? "Offrande · caisse de bienvenue" : "Offrande · +25 influence",
         { food: 14, gold: 5 },
         () => {
-          l.faith = Math.min(100, l.faith + 25);
+          l.faith = Math.min(100, l.faith + offeringInfluence);
+          if (!welcome) return;
+          sail(r, id, 0, "trade");
+          const ship = r.ships.at(-1)!;
+          ship.welcomeCargo = true;
+          ship.arrival = ship.end = arrival;
+          r.welcomeCrate = "underway";
+          news(r, "Caisse de bienvenue de " + l.name + " · en mer");
         },
         l.faith === 100 ? "Déjà fidèle" : "",
       );
+      if (welcome) {
+        const seconds = Math.ceil((arrival - r.time) / 10);
+        items.at(-1)!.detail =
+          "+25 influence · " +
+          WELCOME_LOAD_LABEL +
+          " dans " +
+          seconds +
+          " s (une seule caisse)";
+      }
       if (!friend)
         add(
           "pact",
@@ -1052,7 +1297,7 @@ export function orders(s: State, id: number) {
             : "",
     );
     if (!friend) {
-      add(
+      const attack = add(
         "attack",
         "Offensive · force " + might(s),
         { wood: 20, food: 26, gold: 8 },
@@ -1075,6 +1320,8 @@ export function orders(s: State, id: number) {
                 ? "12 habitants requis"
                 : "",
       );
+      if (!attack.reason)
+        attack.supportPreview = () => closestOffensiveSupport(r, id);
     } else
       add("break", "Rompre le pacte", {}, () => {
         r.pacts = r.pacts.filter((g) => g !== l.owner);
@@ -1096,11 +1343,11 @@ export function orders(s: State, id: number) {
   if (own && s.level >= 5)
     miracle(
       "shield",
-      "Bouclier · 60 s",
+      "Bouclier · " + shieldDuration / 10 + " s",
       5,
       45,
       () => {
-        l.shield = r.time + 600;
+        l.shield = r.time + shieldDuration;
         r.shieldReady = r.time + 1200;
       },
       (r.shieldReady ?? 0) > r.time

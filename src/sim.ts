@@ -16,6 +16,8 @@ export const powers = [
 ];
 export const costs = [12, 15, 18, 25, 30, 70, 20],
   unlock = [0, 0, 0, 15, 30, 85, 50];
+export const BLESSING_SECONDS = 35;
+const blessingTicks = BLESSING_SECONDS * 10;
 export const levels = [
   "Campement",
   "Hameau",
@@ -76,6 +78,7 @@ export type State = {
   harborFirst?: true;
   recovery?: number;
   surge?: number;
+  resettlementAt?: number;
 };
 export type HarvestMaterial = "wood" | "stone";
 export const BUILD_MATERIALS = { wood: 9, stone: 4 } as const;
@@ -174,6 +177,30 @@ export function populate(s: State, n: number) {
     });
   }
 }
+export const VILLAGE_RETURN = { people: 4, food: 8, time: 120 } as const;
+
+export function startVillageReturn(s: State) {
+  if (
+    s.people.length ||
+    s.resettlementAt !== undefined ||
+    s.food < VILLAGE_RETURN.food
+  )
+    return false;
+  s.food -= VILLAGE_RETURN.food;
+  s.resettlementAt = s.t + VILLAGE_RETURN.time;
+  return true;
+}
+
+// The village clock calls this explicitly, not the cloned challenge worlds.
+export function settleVillageReturn(s: State) {
+  if (s.resettlementAt === undefined || s.t < s.resettlementAt) return false;
+  delete s.resettlementAt;
+  if (s.people.length) return false;
+  populate(s, VILLAGE_RETURN.people);
+  note(s, "Quatre arrivants au village");
+  return true;
+}
+
 export function create(seed: number): State {
   const s: State = {
     version: 1,
@@ -315,7 +342,7 @@ export function effect(s: State, i: number, q: Point) {
   for (const p of s.people)
     if (dist(p, q) < PEOPLE_AREA) {
       if (i === 3) {
-        p.bless = 350;
+        p.bless = blessingTicks;
         p.fatigue = Math.max(0, p.fatigue - 50);
         blessed++;
       }
@@ -338,7 +365,7 @@ export function effect(s: State, i: number, q: Point) {
       ? "+" + (s.sites.length - before) + " arbres"
       : "Ressources régénérées",
     "+" + (s.food - stores) + " vivres",
-    blessed + " habitant(s) bénis · 35 s",
+    blessed + " habitant(s) bénis · " + BLESSING_SECONDS + " s",
     damaged + " départ(s) de feu",
     damaged +
       " site(s) touché(s)" +
@@ -417,7 +444,9 @@ export function cast(s: State, i: number, q: Point) {
     wish?.i === i &&
     (!wish.target || !wish.target.fire) &&
     (i !== 3 ||
-      s.people.some((p) => p.job === "Construit" && p.bless === 350)) &&
+      s.people.some(
+        (p) => p.job === "Construit" && p.bless === blessingTicks,
+      )) &&
     (s.answeredAt ?? -150) + 150 <= s.t
   )
     answerPrayer(s);
