@@ -70,6 +70,7 @@ const names = [
 export type Land = Point & {
   town?: State;
   workshop?: boolean;
+  charterGod?: number;
   id: number;
   kind: number;
   name: string;
@@ -98,6 +99,7 @@ const maxDetachments = 2;
 export type Fleet = {
   founders?: Person[];
   welcomeCargo?: true;
+  sovereignty?: number;
   detachment?: Detachment;
   intervention?: "grace" | "surge";
   invoked?: number;
@@ -274,6 +276,8 @@ export function upgradeSavedChart(r: Realm, seed: number) {
     Object.assign(sky, skyIslandSite(r.lands.slice(0, 9)));
 }
 
+const initiallyKnown = (id: number) => [0, 1, 3, 5].includes(id);
+
 export function generate(seed: number, legacy = 0): Realm {
   const r: Realm = {
     war: false,
@@ -318,7 +322,7 @@ export function generate(seed: number, legacy = 0): Realm {
       name: names[kind],
       kind,
       owner,
-      known: [0, 1, 3, 5].includes(id),
+      known: initiallyKnown(id),
       pop: owner < 0 ? 0 : 14 + Math.floor(random(r) * 12),
       fort: owner === 3 ? 2 : 1,
       faith: owner === 0 ? 100 : owner === 1 ? 35 : 0,
@@ -415,19 +419,23 @@ function navalBusy(r: Realm, id: number) {
   return r.ships.some((f) => f.to === id && f.mission !== "trade");
 }
 
-function foundingBlock(s: State, busy: boolean) {
-  return busy
-    ? "Navire en route"
-    : s.level < 4
-      ? "Village niveau 4"
-      : s.people.length < 12
-        ? "12 habitants requis"
-        : "";
+function foundingBlock(s: State, r: Realm, busy: boolean) {
+  if (busy) return "Navire en route";
+  if (s.level < 3) return "Village niveau 3";
+  if (
+    s.level === 3 &&
+    (r.lands.some((port) => port.id && port.owner === 0) ||
+      r.ships.some((fleet) => fleet.god === 0 && fleet.mission === "colonize"))
+  )
+    return "Autres colonies au niveau 4";
+  if (s.level === 3 && !r.lands.some((port) => port.known && !initiallyKnown(port.id)))
+    return "Première reconnaissance nécessaire";
+  return s.people.length < 12 ? "12 habitants requis" : "";
 }
 
 function canPayFounding(s: State, r: Realm, id: number) {
   return (
-    !foundingBlock(s, navalBusy(r, id)) &&
+    !foundingBlock(s, r, navalBusy(r, id)) &&
     s.wood >= foundingPrice.wood &&
     s.food >= foundingPrice.food &&
     s.stone >= foundingPrice.stone
@@ -474,7 +482,7 @@ export function firstLandingPriorityText(s: State, id: number) {
         (left % 60 ? " " + (left % 60) + " s" : "")
       : left + " s";
   if (p.cap === undefined)
-    return "Priorité de fondation au niveau 4 · expire dans " + duration + ".";
+    return "Priorité de fondation · expire dans " + duration + ".";
   return p.until === undefined
     ? "Prépare ta fondation · priorité " + duration + " maximum."
     : "Priorité de fondation · " + duration + ".";
@@ -912,6 +920,45 @@ function route(r: Realm, s: State, l: Land): TradeReceipt {
 type ObserveBattleOutcome = (entry: string) => void;
 export type ExplorationDiscovery = Readonly<{ id: number; entry: string }>;
 type ObserveExploration = (discovery: ExplorationDiscovery) => void;
+const sovereignId = (id: number) =>
+  Number.isInteger(id) && id > 0 && id < gods.length;
+
+function validCharterRaid(s: State, r: Realm, f: Fleet, god: number) {
+  const land = r.lands[f.to];
+  return (
+    (s.legacy ?? 0) > 0 &&
+    s.level >= 5 &&
+    f.mission === "raid" &&
+    sovereignId(f.god) &&
+    f.god !== god &&
+    sovereignId(god) &&
+    !!land?.id &&
+    land.known &&
+    land.owner === 0
+  );
+}
+function canHonorCharter(s: State, r: Realm, f: Fleet, god: number) {
+  return validCharterRaid(s, r, f, god) &&
+    !r.lands.some((port) => port.owner === god || port.charterGod !== undefined);
+}
+
+export function sanitizeSovereignty(s: State, r: Realm) {
+  for (const l of r.lands)
+    if (!l.id || (l.charterGod !== undefined && !sovereignId(l.charterGod)))
+      delete l.charterGod;
+  const marked = r.ships.filter((f) => f.sovereignty !== undefined);
+  for (const f of marked)
+    if (
+      marked.length !== 1 ||
+      !validCharterRaid(s, r, f, f.sovereignty!) ||
+      r.lands.some((port) => port.charterGod !== undefined) ||
+      f.start > r.time ||
+      verdictTick(f) <= r.time ||
+      f.boost > -defensiveReinforce
+    )
+      delete f.sovereignty;
+}
+
 function settle(
   s: State,
   r: Realm,
@@ -1042,6 +1089,26 @@ function settle(
             ? " · Votre assaut a été repoussé."
             : " · Assaut de " + gods[f.god] + " repoussé."),
       );
+    const pledgedGod = f.sovereignty;
+    if (
+      pledgedGod !== undefined &&
+      f.boost <= -defensiveReinforce &&
+      canHonorCharter(s, r, f, pledgedGod)
+    ) {
+      l.owner = l.charterGod = pledgedGod;
+      l.route = l.workshop = false;
+      l.crisis = 0; // Stop tracking shortages for this no-longer-owned colony.
+      if (!r.pacts.includes(pledgedGod)) r.pacts.push(pledgedGod);
+      reportBattle(
+        name +
+          " devient indépendante · Alliance avec " +
+          gods[pledgedGod] +
+          ".",
+      );
+    } else if (pledgedGod !== undefined && l.owner === 0 &&
+               r.lands.some((port) => port.owner === pledgedGod)) {
+      reportBattle("Charte annulée · " + gods[pledgedGod] + " a déjà repris un port. " + name + " reste dans ton royaume.");
+    }
     return;
   }
   if (l.id === 0) {
@@ -1343,7 +1410,7 @@ export function orders(s: State, id: number) {
     return items;
   }
   if (l.owner === -1) {
-    add(
+    const founding = add(
       "settle",
       "Fonder une colonie",
       foundingPrice,
@@ -1352,8 +1419,10 @@ export function orders(s: State, id: number) {
         r.ships.at(-1)!.founders = s.people.splice(-5);
         r.landingPriority = null;
       },
-      foundingBlock(s, busy),
+      foundingBlock(s, r, busy),
     );
+    if (s.level === 3 && !founding.reason)
+      founding.detail = "5 habitants partent. Les routes commerciales s’ouvrent au niveau 4.";
     return items;
   }
   if (
@@ -1426,6 +1495,36 @@ export function orders(s: State, id: number) {
           ? "Déjà renforcée"
           : "",
     );
+    const projected = { ...target, boost: target.boost - defensiveReinforce };
+    const beneficiary = gods.findIndex((_, god) =>
+      canHonorCharter(s, r, target, god),
+    );
+    if (
+      beneficiary > 0 &&
+      r.lands.every((port) => port.known) &&
+      target.start <= r.time &&
+      verdictTick(target) > r.time &&
+      !r.ships.some((f) => f.sovereignty !== undefined) &&
+      target.boost === 0 &&
+      !resistance(l, r, target).repelled &&
+      resistance(l, r, projected).repelled
+    ) {
+      const charter = add(
+        "sovereignty",
+        "Défendre puis rendre indépendante",
+        { stone: 10, food: 12 },
+        () => {
+          target.boost -= defensiveReinforce;
+          target.sovereignty = beneficiary;
+        },
+      );
+      charter.detail =
+        "Si le raid est repoussé et si " + gods[beneficiary] + " n’a toujours pas d’île au verdict, " +
+        l.name + " devient indépendante et rejoint ton alliance. " +
+        "Ses habitants et ses forts ne t’appartiendront plus." +
+        (l.route ? " La route commerciale sera fermée." : "") +
+        (l.workshop ? " Ton atelier sur l’île sera fermé." : "");
+    }
   }
   if (own && id) {
     add(
@@ -1551,13 +1650,15 @@ export function orders(s: State, id: number) {
         l.loyalty = 95;
         l.faith = 100;
       },
-      s.level < 5
-        ? "Village niveau 5"
-        : busy
-          ? "Expédition en cours"
-          : l.faith < 100
-            ? "100 % d’influence"
-            : "",
+      l.owner === l.charterGod
+        ? "Indépendance garantie par la charte"
+        : s.level < 5
+          ? "Village niveau 5"
+          : busy
+            ? "Expédition en cours"
+            : l.faith < 100
+              ? "100 % d’influence"
+              : "",
     );
     // Only disclose a last sovereign port on a fully revealed chart.
     const pact = items.find((o) => o.id === "pact");

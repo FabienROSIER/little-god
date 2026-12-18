@@ -44,6 +44,7 @@ test("la vraie reconnaissance accorde une priorité unique, jamais au clic ni da
   assert.equal(s.realm.lands[2].known, true);
   assert.deepEqual(landing(s), { land: 2, recognizedAt: at });
   assert.match(sea.firstLandingPriorityText(s, 2), /Priorité/);
+  assert.doesNotMatch(sea.firstLandingPriorityText(s, 2), /niveau 4/i);
   assert.equal(sea.firstLandingPriorityText(s, 8), undefined);
   const next = explore(s, 8);
   while (s.realm.time < next) step(s);

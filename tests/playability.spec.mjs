@@ -118,6 +118,7 @@ test("Au port, la première expédition est visible et la suggestion ne dépense
   await page.locator("#pause").click();
   await page.locator("#archipel").click();
   await expect(page.locator("#info")).toContainText("Première expédition");
+  await expect(page.locator("#info")).toContainText("Une première reconnaissance permet de fonder dès le niveau 3");
   await page.getByRole("button", { name: "Voir une île à explorer" }).click();
   await expect(page.locator("#info")).toContainText("Terre inconnue");
   await expect(
