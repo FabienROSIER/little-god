@@ -203,9 +203,9 @@ const brown = 0x61352c,
   cream = 0xffe4ad;
 type Put = ReturnType<typeof batch>["put"];
 const cottages = [
-  { wash: 0xf0d4a3, roof: 0xb7563e, ridge: 0xe59869, shutter: 0x417e77 },
-  { wash: 0xe6c6a4, roof: 0xc5794e, ridge: 0xedb081, shutter: 0x58766d },
-  { wash: 0xf0ddbb, roof: 0x9e5147, ridge: 0xcd8064, shutter: 0x386e78 },
+  { wash: 0xf0d4a3, roof: 0xb9573e, shade: 0x8e4639, ridge: 0xe59a6e, shutter: 0x2d6872 },
+  { wash: 0xe6c6a4, roof: 0xc4764c, shade: 0xa4553c, ridge: 0xecaa7a, shutter: 0x3c7069 },
+  { wash: 0xf0ddbb, roof: 0xaa5446, shade: 0x864238, ridge: 0xd9896b, shutter: 0x326875 },
 ] as const;
 
 function cottage(
@@ -219,74 +219,42 @@ function cottage(
   mini: boolean,
 ) {
   const c = cottages[variant],
-    timber = 0x674737;
+    timber = 0x654737,
+    door = variant === 1 ? 0.24 : -0.24;
   part("box", 0x9b8973, 0, 0.09, 0, 1.7, 0.28, 1.37);
   part("box", c.wash, 0, 0.57, 0, 1.49, 0.83, 1.18);
-  part("box", timber, 0, 0.96, 0, 1.85, 0.1, 1.45);
-  const clay = snow ? 0xf5f2e5 : c.roof;
-  // The roof is lower than a tree canopy, with the ridge slightly behind the door.
-  part("wedge", clay, 0, 1.25, 0.35, 0.82, 0.56, 1.96, -Math.PI / 2);
-  part("wedge", clay, 0, 1.25, -0.41, 0.7, 0.56, 1.96, Math.PI / 2);
-  part("box", snow ? 0xffffff : c.ridge, 0, 1.53, -0.06, 1.97, 0.09, 0.15);
-  const flue = variant === 1 ? -0.53 : 0.53;
-  part("box", c.wash, flue, 1.47, -0.24, 0.23, 0.69, 0.24);
-  part("box", 0x794736, flue, 1.84, -0.24, 0.3, 0.1, 0.31);
-  part("box", timber, 0, 0.48, 0.604, 0.34, 0.66, 0.09);
-  part("box", 0xdcb98a, 0, 0.12, 0.76, 0.57, 0.18, 0.28);
+  // One pronounced, shadowed eave; warm tile on the visible pan, deeper clay behind.
+  part("box", timber, 0, 0.976, 0, 1.89, 0.12, 1.52);
+  part("wedge", snow ? 0xf5f2e5 : c.roof, 0, 1.32, 0.355, 0.84, 0.64, 1.99, -Math.PI / 2);
+  part("wedge", snow ? 0xdfe7e0 : c.shade, 0, 1.32, -0.408, 0.69, 0.64, 1.99, Math.PI / 2);
+  part("box", snow ? 0xffffff : c.ridge, 0, 1.64, -0.063, 2, 0.085, 0.15);
+  // Chunky limestone chimney, on the side opposite the main window.
+  const flue = variant === 1 ? 0.54 : -0.54;
+  part("box", c.wash, flue, 1.57, -0.24, 0.29, 0.76, 0.28);
+  part("box", 0x784c38, flue, 1.965, -0.24, 0.37, 0.11, 0.34);
+  part("box", timber, door, 0.495, 0.612, 0.4, 0.76, 0.09);
+  part("box", 0xd9b78c, door, 0.14, 0.76, tier >= 3 ? 0.89 : 0.57, 0.2, 0.31);
+  // Painted shutters form one legible opening rather than a row of tiny square panes.
+  const window = -door * 1.6;
+  part("box", c.shutter, window, 0.635, 0.61, 0.49, 0.4, 0.07);
+  if (!mini || night)
+    part(night ? "tile" : "box", night ? 0xffcb71 : 0x344953, window, 0.64, 0.652, 0.235, 0.29, 0.034);
+  if (!mini) {
+    part("box", 0x98633e, door, 0.49, 0.66, 0.24, 0.61, 0.03);
+    part("box", c.shutter, window > 0 ? 0.748 : -0.748, 0.65, -0.1, 0.055, 0.31, 0.35);
+  }
   if (tier >= 2) {
     const deep = tier >= 3;
-    part(
-      "wedge",
-      c.shutter,
-      0,
-      0.87,
-      deep ? 0.84 : 0.74,
-      deep ? 0.62 : 0.34,
-      0.18,
-      0.86,
-      -Math.PI / 2,
-    );
+    part("wedge", c.shutter, door, 0.99, deep ? 0.84 : 0.75, deep ? 0.6 : 0.34, 0.19, 0.86, -Math.PI / 2);
+    if (deep && !mini)
+      for (const side of [-1, 1])
+        part("box", timber, door + side * 0.36, 0.56, 1.08, 0.08, 0.81, 0.08);
   }
-  if (mini) {
-    if (night) part("tile", 0xffcb71, 0.49, 0.62, 0.6, 0.24, 0.27, 0.06);
-    return;
-  }
-  // Wide painted shutters read at phone scale; no tiny mullions or roof tiles.
-  for (const side of [-1, 1]) {
-    part("box", c.shutter, side * 0.49, 0.63, 0.608, 0.44, 0.32, 0.065);
-    part(
-      night ? "tile" : "box",
-      night ? 0xffcb71 : 0x354e53,
-      side * 0.49,
-      0.63,
-      0.644,
-      0.205,
-      0.26,
-      0.032,
-    );
-    part("box", c.wash, side * 0.49, 0.45, 0.64, 0.45, 0.06, 0.14);
-    part("box", c.shutter, side * 0.749, 0.64, -0.1, 0.045, 0.28, 0.31);
-    if (tier >= 3) {
-      part("pole", timber, side * 0.35, 0.44, 1.05, 0.08, 0.69, 0.08);
-      part("box", 0xa96447, side * 0.51, 0.36, 0.74, 0.31, 0.14, 0.2);
-      part("stone", 0x698757, side * 0.51, 0.47, 0.75, 0.33, 0.19, 0.2);
-    }
-  }
-  part("box", 0xa4704c, 0, 0.46, 0.653, 0.24, 0.56, 0.035);
-  if (complete)
-    for (let j = 0; j < 3; j++) {
-      const u = (t * 0.35 + j / 3 + variant * 0.27) % 1;
+  if (complete && !mini)
+    for (let j = 0; j < 2; j++) {
+      const u = (t * 0.35 + j / 2 + variant * 0.27) % 1;
       const puff = 0.17 * Math.sin(Math.PI * u);
-      part(
-        "ball",
-        0xeee7d9,
-        flue + 0.38 * u,
-        1.91 + 0.84 * u,
-        -0.24,
-        puff,
-        puff,
-        puff,
-      );
+      part("ball", 0xeee7d9, flue + 0.38 * u, 2.03 + 0.84 * u, -0.24, puff);
     }
 }
 
@@ -322,7 +290,7 @@ function buildingFrame(
   part("box", timber, 0, top, 0.45, 1.46, 0.1, 0.13);
   if (!mini) part("box", sawn, -0.43, 0.45, 0.47, 0.09, 0.51, 0.1, 0, -0.65);
   if (progress >= 0.78) {
-    const clay = snow ? 0xf0f0e2 : cottages[variant].roof;
+    const clay = snow ? 0xdfe7e0 : cottages[variant].shade;
     // Leave the front clear and show only the rear slope while tiling.
     part("wedge", clay, 0, 1.25, -0.41, 0.7, 0.56, 1.96, Math.PI / 2);
     part("box", sawn, 0, 1.51, -0.08, 1.88, 0.1, 0.13);
@@ -848,47 +816,32 @@ export function models(scene: T.Object3D) {
           i,
         );
       } else if (kind === "Champ") {
-        // The field's mill is a visible wind gauge.
-        // The prairie has a ready field from founding. Keep its mill
-        // inside the existing clearing but on the side of the crop rows.
+        // A limestone tower and blue slate cap separate the working mill from red cottage roofs.
         const edge = prairieMill && !miniature;
-        const mx = x + (edge ? -0.98 : 0.42),
-          mz = z + (edge ? 0.2 : -0.55),
-          ground = edge ? height(s.seed, mx, mz) : y,
-          a = v.built;
-        add("pole", cream, mx, ground + 0.75 * a, mz, 0.79, 1.6 * a, 0.79);
-        add("fir", 0xae4733, mx, ground + 1.79 * a, mz, 0.96, 0.8 * a, 0.96);
-        add("ball", brown, mx, ground + 1.34 * a, mz + 0.44, 0.23);
+        const mx = x + (edge ? -0.98 : x >= 0 ? -0.58 : 0.58),
+          mz = z + (edge ? 0.2 : -0.43),
+          ground = height(s.seed, mx, mz),
+          a = v.built,
+          bladeY = ground + 1.6 * a,
+          bladeZ = mz + 0.52;
+        add("pole", cream, mx, ground + 0.93 * a, mz, 0.79, 1.86 * a, 0.79);
+        add("fir", snow ? 0xc2d5d5 : 0x366274, mx, ground + 2.08 * a, mz, 0.99, 0.82 * a, 0.99);
+        add("box", brown, mx, bladeY, bladeZ + 0.025, 0.23 * a, 0.23 * a, 0.16);
         for (let j = 0; j < 4; j++) {
-          const r = windmill + (j * Math.PI) / 2;
-          for (let k = 0; k < 2; k++) {
-            const d = (k ? 0.64 : 0.43) * a;
-            add(
-              "box",
-              k ? 0xffefb5 : brown,
-              mx + Math.cos(r) * d,
-              ground + 1.34 * a + Math.sin(r) * d,
-              mz + 0.45,
-              k ? 0.52 * a : 0.92 * a,
-              k ? 0.18 * a : 0.06 * a,
-              0.05,
-              0,
-              r,
-            );
-          }
+          const r = windmill + Math.PI * 0.19 + (j * Math.PI) / 2,
+            c = Math.cos(r), d = Math.sin(r);
+          // Full-size flax sails stand out when the mill is only a dozen pixels across.
+          add("box", brown, mx + c * 0.42 * a, bladeY + d * 0.42 * a,
+            bladeZ, 1.02 * a, 0.089 * a, 0.084, 0, r);
+          add("box", 0xf6e5b3, mx + (c * 0.71 - d * 0.10) * a, bladeY + (d * 0.71 + c * 0.10) * a,
+            bladeZ + 0.043, 0.63 * a, 0.31 * a, 0.059, 0, r);
         }
-        add("box", 0x985537, x, y + 0.08, z, 1.8, 0.2, 1.6);
-        for (let j = 0; j < 6; j++)
-          add(
-            "box",
-            s.dry ? 0xcf8937 : 0xffcf38,
-            x - 0.72 + j * 0.29,
-            y + 0.24,
-            z,
-            0.19,
-            v.built * 0.44,
-            1.42,
-          );
+        // Five broad contrasting furrows remain readable from the archipelago camera.
+        add("box", 0x935835, x, y + 0.075, z, 1.8, 0.19, 1.6);
+        for (let j = 0; j < 5; j++)
+          add("box", s.dry ? 0xbf8039 : j % 2 ? 0xd29b43 : 0xeabe55,
+            x + (j - 2) * 0.33, y + 0.155 + 0.17 * a, z,
+            0.23, a * 0.34, j % 2 ? 1.36 : 1.44);
       } else {
         const shrine = kind === "Sanctuaire";
         const upgrade = !shrine && tier > 1 && v.built < 1;
@@ -896,6 +849,10 @@ export function models(scene: T.Object3D) {
         const a = shrine
           ? v.built * (1.47 + 0.13 * (s.level - 3))
           : 0.84 + displayTier * 0.065;
+        // A small fixed turn gives the façades the direction of their common square.
+        const facing = shrine ? 0 : Math.max(-0.2, Math.min(0.2,
+          0.255 * Math.atan2(-x, Math.max(2, 2 - z))));
+        const cos = Math.cos(facing), sin = Math.sin(facing);
         const part: Put = (
           m,
           c,
@@ -908,7 +865,8 @@ export function models(scene: T.Object3D) {
           yaw = 0,
           roll = 0,
           pitch = 0,
-        ) => add(m, c, x + u, y + h * a, z + w, W, H * a, D, yaw, roll, pitch);
+        ) => add(m, c, x + u * cos + w * sin, y + h * a, z + w * cos - u * sin,
+          W, H * a, D, yaw + facing, roll, pitch);
         if (shrine)
           sanctuary(part, t, !!s.crowned, night, snow, miniature, votiveBelfry);
         else {
