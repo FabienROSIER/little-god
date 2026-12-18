@@ -93,9 +93,34 @@ for (const [label, width, height] of [
         await page.touchscreen.tap(openHit.x, openHit.y);
         await expect(page.locator("#waters")).toHaveClass(/closeup/);
         await expect(miel).not.toBeVisible();
-        await expect(
-          info.getByRole("button", { name: "Voir les habitants" }),
-        ).toHaveCount(1);
+        const census = info.getByRole("button", { name: "Voir les habitants" });
+        await expect(census).toHaveCount(1);
+        const residentHit = await census.evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          const panel = button.closest("#info");
+          const bounds = panel.getBoundingClientRect();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          return {
+            x,
+            y,
+            atTop: panel.scrollTop === 0,
+            fits: box.top >= bounds.top && box.bottom <= bounds.bottom,
+            hit: document.elementFromPoint(x, y)?.closest("button") === button,
+          };
+        });
+        expect(residentHit).toMatchObject({
+          atTop: true,
+          fits: true,
+          hit: true,
+        });
+        await page.touchscreen.tap(residentHit.x, residentHit.y);
+        await expect(page.getByRole("dialog").getByRole("heading")).toHaveText(
+          /Miel · \d+ habitants/,
+        );
+        await expect(page.getByRole("dialog")).toContainText("Fatigue");
+        await page.locator("#close").tap();
+        await expect(page.getByRole("dialog")).toBeHidden();
         const capture = testInfo.outputPath("vue-rapprochee-" + label + ".png");
         await page.screenshot({ path: capture });
         await testInfo.attach("vue au moment de chercher la carte", {

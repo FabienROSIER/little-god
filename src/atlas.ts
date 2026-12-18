@@ -1095,8 +1095,12 @@ export function navigation(
       }
       if (!zoom && !visit)
         html = battle ? zoomButton + html : html + zoomButton;
-      if (!battle && l.known && l.owner >= 0 && zoom)
-        html += '<button data-action="census">Voir les habitants</button>';
+      const census =
+        !battle && l.known && l.owner >= 0 && zoom
+          ? '<button data-action="census">Voir les habitants</button>'
+          : "";
+      const nearReturn = census && l.id > 0 && l.pop > 0;
+      if (!nearReturn) html += census;
       if (battle) {
         const priority = [
           "grace",
@@ -1134,7 +1138,11 @@ export function navigation(
         if (!a.id.startsWith("reinforce-") && a !== advisedAction && a !== settle)
           html += orderButton(a);
       // The island pins are hidden in close-up; expose the return before details.
-      if (zoom && !hasSupport) html = zoomButton + html;
+      if (zoom && !hasSupport)
+        html =
+          (nearReturn
+            ? '<div class="visit-controls">' + zoomButton + census + "</div>"
+            : zoomButton) + html;
     }
     if (html !== last) {
       const panelView = selected + ":" + tab + ":" + zoom;

@@ -670,6 +670,7 @@ function fruitTree(
 export function models(scene: T.Object3D) {
   const b = batch(scene, 1450),
     add = b.put;
+  const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   const poses = new WeakMap<
     Person,
     { x: number; z: number; yaw: number; stride: number }
@@ -695,6 +696,8 @@ export function models(scene: T.Object3D) {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
     b.reset();
+    // Flames remain a readable marker for actual burning sites.
+    const flameTime = reducedMotion?.matches ? 0 : 11 * t;
     s.sites.forEach((v, i) => {
       let { x, z, kind, stock, tier } = v;
       let y = height(s.seed, x, z);
@@ -922,7 +925,7 @@ export function models(scene: T.Object3D) {
             y + 0.63,
             z + 0.52 * Math.cos(j),
             0.46,
-            1.6 + 0.95 * Math.sin(11 * t + j),
+            1.6 + 0.95 * Math.sin(flameTime + j),
             0.44,
           );
     });
