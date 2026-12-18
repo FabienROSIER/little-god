@@ -31,14 +31,19 @@ import {
 import { dist, height, type Point } from "./world";
 import { view } from "./view";
 import { sound, tone } from "./audio";
-import { load, save } from "./save";
+import {
+  CAMPAIGN_SAVE_KEY,
+  campaignChangedElsewhere,
+  openCampaign,
+  save,
+} from "./save";
 import { announceDawnIssue } from "./dawn";
 import { loadPreferences, savePreferences } from "./preferences";
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 const dialog = document.querySelector("dialog")!;
 const preferences = loadPreferences();
 const fresh = () => create(crypto.getRandomValues(new Uint32Array(1))[0]);
-const saved = load(),
+const saved = openCampaign(),
   s = saved ?? fresh();
 let title = true,
   pause = false,
@@ -53,8 +58,27 @@ function say(text: string) {
   message = text;
   until = performance.now() + 3200;
 }
+function notifyCampaignConflict() {
+  if (!campaignChangedElsewhere()) return false;
+  if (
+    !document.hidden &&
+    !trials.active() &&
+    !dialog.hasAttribute("data-campaign-conflict")
+  ) {
+    if (dialog.open) dialog.close();
+    modal(
+      "Partie mise à jour ailleurs",
+      "Un autre onglet a enregistré cette partie. Cet onglet n’écrasera pas cette sauvegarde. Recharge pour reprendre la dernière partie enregistrée.",
+      [["Recharger la partie", () => location.reload()]],
+    );
+    dialog.setAttribute("data-campaign-conflict", "");
+    dialog.setAttribute("aria-describedby", "modal-description");
+    el("#close").hidden = true;
+  }
+  return true;
+}
 function persist() {
-  if (!title && !replacingWorld && !save(s))
+  if (!title && !replacingWorld && !save(s) && !notifyCampaignConflict())
     say("Sauvegarde locale indisponible");
 }
 function replaceWorld(next: State): boolean {
@@ -163,6 +187,7 @@ function burst(i: number, q: Point) {
   tone([690, 550, 830, 1046, 118, 65, 215][i], i >= 4 ? 1.4 : 0.6, 0.23);
 }
 function start() {
+  if (notifyCampaignConflict()) return;
   title = false;
   el("#title").hidden = true;
   el("main").hidden = false;
@@ -175,6 +200,7 @@ function start() {
 el("#resume").hidden = !saved;
 el("#resume").onclick = start;
 el("#new").onclick = () => {
+  if (notifyCampaignConflict()) return;
   if (!saved) return start();
   modal("Nouvelle île", "Votre sauvegarde actuelle sera remplacée.", [
     [
@@ -183,7 +209,7 @@ el("#new").onclick = () => {
         if (save(fresh())) {
           location.hash = "nouvelle";
           location.reload();
-        } else say("Stockage indisponible");
+        } else if (!notifyCampaignConflict()) say("Stockage indisponible");
       },
     ],
   ]);
@@ -360,7 +386,8 @@ function settings() {
         "Sauvegarder et quitter",
         () => {
           if (save(s)) location.reload();
-          else el("article").innerText = "Stockage indisponible";
+          else if (!notifyCampaignConflict())
+            el("article").innerText = "Stockage indisponible";
         },
       ],
     ],
@@ -560,6 +587,8 @@ function openVillage() {
 el("#village").onclick = openVillage;
 el("#pause").onclick = () => {
   pause = !pause;
+  // A paused tab should not push its unsaved pause tick while another tab plays.
+  if (pause) persist();
   for (const id of ["#pause", "#seaPause"]) {
     const button = el(id);
     button.classList.toggle("resumeTime", pause);
@@ -1171,13 +1200,23 @@ Croyance ${Math.floor(p.faith)} % ${p.bless ? "✦ Béni(e)" : ""}`
 ${p.fire ? "En feu · " + Math.ceil(p.fire / 10) + " s" : (p.ruinsUntil ?? 0) > s.t ? "Ruines · reprise dans " + Math.ceil((p.ruinsUntil! - s.t) / 10) + " s" : p.built < 1 ? "Construction " + Math.floor(p.built * 100) + " %" : ["Maison", "Champ", "Sanctuaire"].includes(p.kind) ? "En activité" : "Réserve " + Math.floor(p.stock)}`;
   }
 }
-setInterval(persist, 20000);
+setInterval(() => {
+  if (!document.hidden) persist();
+}, 20000);
 window.addEventListener("pagehide", persist);
+window.addEventListener("pageshow", () => notifyCampaignConflict());
+window.addEventListener("storage", (event) => {
+  if (event.key === CAMPAIGN_SAVE_KEY || event.key === null)
+    notifyCampaignConflict();
+});
+dialog.addEventListener("cancel", (event) => {
+  if (dialog.hasAttribute("data-campaign-conflict")) event.preventDefault();
+});
 document.onvisibilitychange = () => {
   if (document.hidden) {
     game.fx.resetTradeReceipt();
     persist();
-  }
+  } else notifyCampaignConflict();
   if (!title) sound(preferences.audio && !document.hidden);
 };
 window.addEventListener("keydown", (e) => {

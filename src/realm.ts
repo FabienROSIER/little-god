@@ -5,6 +5,7 @@ import {
   developTown,
   settlement,
   localSeed,
+  settlementGrowthLimit,
 } from "./settlement.ts";
 import { note, type State, type Person } from "./sim.ts";
 import { UNKNOWN_VOYAGE, verdictTick } from "./voyage-guide.ts";
@@ -1336,13 +1337,20 @@ export function orders(s: State, id: number) {
           ? "Loyauté maximale"
           : "",
     );
-    add(
+    const fortification = add(
       "build",
       "Fortifier · +10 défense",
       { stone: 16, wood: 12 },
       () => l.fort++,
       l.fort >= 4 ? "Maximum" : "",
     );
+    if (!target && l.fort < 4)
+      fortification.detail =
+        "Plafond : " +
+        settlementGrowthLimit(l.fort) +
+        " → " +
+        settlementGrowthLimit(l.fort + 1) +
+        " hab. · maisons et vivres requis";
   }
   if (own && id && !target) {
     const town = townFor(s.seed, l);
