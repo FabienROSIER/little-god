@@ -1154,6 +1154,13 @@ export function navigation(
       const outlook = battle && l.known ? resistance(l, r, battle) : undefined;
       const appui = outlook?.support ?? [];
       const actions = orders(s, selected);
+      // The first recognized shore is actionable even when its price cannot
+      // yet be paid: show the existing order and reason before passive details.
+      const firstFounding =
+        !battle && !zoom && s.level === 3 && !controls.leavePractice &&
+        r.landingPriority?.land === l.id
+          ? actions.find((a) => a.id === "settle")
+          : undefined;
       const colonyRaid = Boolean(
         l.id &&
         mine &&
@@ -1170,6 +1177,7 @@ export function navigation(
       const charterOption = colonyRaid && actions.find((a) => a.id === "sovereignty" && !a.reason);
       const keepOption = charterOption && actions.find((a) => a.id === "defend" && !a.reason);
       let colonyBrief = "";
+      let firstShoreIdentity = "";
       let appuiVoyages = "";
       let appuiForecast = "";
       if (
@@ -1196,7 +1204,7 @@ export function navigation(
         if (!battle) {
           const starting =
             l.owner === -1 ? foundingBuilding(l.kind) : undefined;
-          html +=
+          const islandIdentity =
             '<p style="color:' +
             color(l.owner) +
             '">' +
@@ -1206,6 +1214,8 @@ export function navigation(
                 ? "Inhabitée · <b>Sanctuaire bâti à la fondation</b>"
                 : owner + " · " + biomes[l.kind]) +
             "</p>";
+          if (firstFounding) firstShoreIdentity = islandIdentity;
+          else html += islandIdentity;
         }
         const receipt =
           recentTrade &&
@@ -1502,6 +1512,7 @@ export function navigation(
         (visit
           ? '<div class="visit-heading' + (terrace ? ' cinder-visit-heading' : '') + '">' + heading + zoomButton + "</div>"
           : landHeading) +
+        (firstFounding ? firstShoreIdentity + orderButton(firstFounding) + zoomButton : "") +
         (concession ? '<p class="income" data-action="comptoir-status" data-comptoir-status>' + concession + "</p>" : "") +
         (charterEntry ? orderButton({ ...charterEntry, title: "Voir le contrat", detail: undefined }) : "") +
         (charterExit ? orderButton({ ...charterExit, title: "Fermer le comptoir" }) : "") +
@@ -1510,7 +1521,7 @@ export function navigation(
         html;
       // Keep the paid founding choice above observation on short touch panels.
       const settle =
-        !battle && !zoom
+        !battle && !zoom && !firstFounding
           ? actions.find((a) => a.id === "settle" && !a.reason)
           : undefined;
       if (settle) {
@@ -1537,7 +1548,7 @@ export function navigation(
         html +=
           '<button data-action="suggest-exploration">Reconnaître une autre terre</button>';
       }
-      if (!zoom && !visit)
+      if (!zoom && !visit && !firstFounding)
         html = battle ? zoomButton + html : html + zoomButton;
       const census =
         !battle && l.known && l.owner >= 0 && zoom
@@ -1587,6 +1598,7 @@ export function navigation(
           a === advisedAction ||
           a === charterOption ||
           a === keepOption ||
+          a === firstFounding ||
           a === settle
         )
           continue;
