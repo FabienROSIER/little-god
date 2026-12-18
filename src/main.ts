@@ -277,13 +277,15 @@ function modal(
   name: string,
   body: string,
   actions: ModalAction[] = [],
-  opening: boolean | "offensive-confirmation" = false,
+  opening: boolean | "offensive-confirmation" | "founding-crew" = false,
   lead?: ModalLead,
+  priority?: string,
 ) {
   game.fx.resetTradeReceipt();
   const openedOnPointerUp = opening === true;
   const fixedActions = opening === "offensive-confirmation";
   dialog.toggleAttribute("data-offensive-confirmation", fixedActions);
+  dialog.toggleAttribute("data-founding-crew", opening === "founding-crew");
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;
   const heading = el("dialog h2");
@@ -292,10 +294,10 @@ function modal(
   const description = document.createElement("div");
   description.id = "modal-description";
   description.innerText = body;
-  if (fixedActions) description.tabIndex = 0;
+  if (fixedActions || opening === "founding-crew") description.tabIndex = 0;
   article.replaceChildren(description);
   dialog.setAttribute("aria-label", name);
-  if (openedOnPointerUp || fixedActions)
+  if (openedOnPointerUp || fixedActions || opening === "founding-crew")
     dialog.setAttribute("aria-describedby", description.id);
   else dialog.removeAttribute("aria-describedby");
   const actionButton = ([text, fn, disabled]: ModalAction) => {
@@ -306,12 +308,21 @@ function modal(
     return b;
   };
   if (lead) {
-    article.prepend(actionButton(lead.action));
+    const row = document.createElement("div");
+    row.className = "modal-lead";
     if (lead.text) {
       const introduction = document.createElement("p");
       introduction.textContent = lead.text;
-      article.prepend(introduction);
+      row.append(introduction);
     }
+    row.append(actionButton(lead.action));
+    article.prepend(row);
+  }
+  if (priority) {
+    const summary = document.createElement("p");
+    summary.className = "modal-priority";
+    summary.textContent = priority;
+    article.prepend(summary);
   }
   for (const action of actions) article.append(actionButton(action));
   const close = el("#close") as HTMLButtonElement;
@@ -501,14 +512,20 @@ function openVillage() {
   const population = housingPopulationWait(s);
   const missing = nextHouseMaterials(s);
   const goal = villageGoal(s);
-  const wait = missing
-    ? "Manque pour un chantier : " +
-      missing +
-      ". La végétation fait pousser des arbres ; les habitants récoltent les pierres."
-    : population
-      ? "Nouvelle maison · En attente de population : " +
-        population.people + " / " + population.required + " habitants."
-      : "Un chantier démarre quand les ressources et les besoins du village le permettent.";
+  const status = builder
+    ? builder.kind + " en chantier · " + Math.floor(builder.built * 100) + " %"
+    : missing
+      ? "Manque pour un chantier : " + missing
+      : population
+        ? "En attente de population : " +
+          population.people + " / " + population.required + " habitants."
+        : "Un chantier démarre quand les ressources et les besoins le permettent.";
+  const objective = s.level < 5
+    ? "Objectif · " + goal.title +
+      " — Maisons achevées : " + goal.homes + " / " + goal.needed +
+      (goal.renovations ? " (dont " + goal.renovations + " en rénovation)" : "")
+    : "Objectif · Cité sacrée atteinte. Ouvre l’archipel pour développer ton royaume.";
+  const priority = objective + "\n" + status;
   const wish = request(s);
   const planAvailable = canChooseVillagePlan(s);
   const harborFirst = s.harborFirst === true;
@@ -526,7 +543,7 @@ function openVillage() {
     ? {
         text: harborFirst
           ? "4e maison d’abord pour ouvrir le port. Le champ viendra après."
-          : "Champ d’abord pour les vivres. Tu peux avancer la 4e maison pour ouvrir le port plus tôt.",
+          : "Champ d’abord pour les vivres. La 4e maison peut ouvrir le port plus tôt.",
         action: [
           harborFirst ? "Revenir au champ d’abord" : "4e maison d’abord",
           () => {
@@ -558,19 +575,11 @@ function openVillage() {
   modal(
     levels[s.level - 1],
     [
-      s.level < 5
-        ? "Objectif · " + goal.title +
-          " — Maisons achevées : " + goal.homes + " / " + goal.needed +
-          (goal.renovations ? " (dont " + goal.renovations + " en rénovation)" : "")
-        : "Objectif · Cité sacrée atteinte. Ouvre l’archipel pour développer ton royaume.",
-      s.level < 3 ? "Le port s’ouvre avec quatre maisons." : "",
       "Les habitants construisent seuls. Aide-les avec tes pouvoirs.",
-      builder
-        ? builder.kind +
-          " en chantier · " +
-          Math.floor(builder.built * 100) +
-          " %"
-        : wait,
+      !builder && missing
+        ? "La végétation fait pousser des arbres ; les habitants récoltent les pierres."
+        : "",
+      s.level < 3 ? "Le port s’ouvre avec quatre maisons." : "",
       wish ? "Prière · " + wish.message : "",
       CAPITAL_NAME +
         " · Jour " +
@@ -605,6 +614,7 @@ function openVillage() {
     actions,
     false,
     planChoice,
+    priority,
   );
 }
 el("#village").onclick = openVillage;
