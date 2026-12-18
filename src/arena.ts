@@ -38,7 +38,7 @@ import { effect, powers, tick, type State } from "./sim";
 import type { view } from "./view";
 import { tone } from "./audio";
 import { announceDawnIssue, redeemDawn } from "./dawn";
-import { campaignChangedElsewhere, save } from "./save";
+import { campaignChangedElsewhere, canWriteCampaign, save } from "./save";
 
 const $ = (id: string) => document.getElementById(id)!;
 const colors = ["#73e1ff", "#89ffc2", "#f4acff", "#ffbf71"];
@@ -231,7 +231,7 @@ export function arena(
   }
   function applyDawn() {
     // A stale village must not reserve an Aube in the shared challenge profile.
-    if (campaignChangedElsewhere()) return "campaign" as const;
+    if (!canWriteCampaign() || campaignChangedElsewhere()) return "campaign" as const;
     const issue = redeemDawn(s, profile, write, save);
     if (issue) return issue;
     leave(true);
@@ -254,6 +254,7 @@ export function arena(
     back: () => void = leave,
     backLabel = "Retour à l’île",
   ) {
+    if (!canWriteCampaign()) return;
     enter();
     menu(
       "SURVIE · 90 SECONDES",
@@ -283,6 +284,7 @@ export function arena(
     );
   }
   function lobby() {
+    if (!canWriteCampaign()) return;
     enter();
     const daily = profile.day === today() ? profile.daily : 0;
     const actions: [string, () => void][] = [

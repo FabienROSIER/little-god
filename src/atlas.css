@@ -585,3 +585,34 @@ main #archipel.danger {
   margin: 0;
   line-height: 1.25;
 }
+
+#info .practice-banner {
+  background: #e6b75322;
+  border: 1px solid #e6b75388;
+  border-radius: 12px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  color: #ffe4a0;
+}
+#bar #practice-exit {
+  flex: none;
+  color: #ffe4a0;
+  background: linear-gradient(#684d2a, #3e3426);
+}
+
+#info .practice-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 6px;
+  margin-block: 4px;
+}
+#info .practice-choices button {
+  width: 100%;
+  margin: 0;
+}
+#info .practice-choices [data-action="wait-at-departure"] {
+  color: #ffecab;
+  border-color: #e6b75380;
+  background: #e6b7531c;
+}

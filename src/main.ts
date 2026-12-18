@@ -41,15 +41,21 @@ import {
   campaignChangedElsewhere,
   openCampaign,
   save,
+  selectCampaignWriting,
 } from "./save";
+import { replayPoint } from "./turning-point";
 import { announceDawnIssue } from "./dawn";
 import { loadPreferences, savePreferences } from "./preferences";
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 const dialog = document.querySelector("dialog")!;
 const preferences = loadPreferences();
 const fresh = () => create(crypto.getRandomValues(new Uint32Array(1))[0]);
-const saved = openCampaign(),
-  s = saved ?? fresh();
+const saved = openCampaign();
+const practice = saved && location.hash === "#bifurcation" ? replayPoint(saved) : null;
+selectCampaignWriting(!practice);
+const s = practice?.state ?? saved ?? fresh();
+if (location.hash === "#bifurcation" && !practice)
+  history.replaceState(null, "", location.pathname + location.search);
 let title = true,
   pause = false,
   speed = 1,
@@ -83,6 +89,7 @@ function notifyCampaignConflict() {
   return true;
 }
 function persist() {
+  if (practice) return;
   if (!title && !replacingWorld && !save(s) && !notifyCampaignConflict())
     say("Sauvegarde locale indisponible");
 }
@@ -98,6 +105,23 @@ function replaceWorld(next: State): boolean {
   );
   location.reload();
   return true;
+}
+function beginPractice() {
+  if (practice || !replayPoint(s) || !save(s, { keepTurningPoint: true })) return false;
+  replacingWorld = true;
+  history.replaceState(null, "", location.pathname + location.search + "#bifurcation");
+  location.reload();
+  return true;
+}
+function leavePractice() {
+  modal(
+    "Revenir à mon royaume",
+    "Ton royaume est intact. Les décisions de cet essai ne sont pas enregistrées. Au menu, Continuer reprendra ton royaume.",
+    [["Quitter l’essai", () => {
+      history.replaceState(null, "", location.pathname + location.search);
+      location.reload();
+    }]],
+  );
 }
 const landTargetHint = "Visez la terre ferme";
 function tap(q: Point | undefined, pick?: Person | Site, inspectOnly?: Site) {
@@ -388,8 +412,9 @@ function settings() {
           ]
         : []),
       [
-        "Sauvegarder et quitter",
+        practice ? "Revenir à mon royaume" : "Sauvegarder et quitter",
         () => {
+          if (practice) return leavePractice();
           if (save(s)) location.reload();
           else if (!notifyCampaignConflict())
             el("article").innerText = "Stockage indisponible";
@@ -407,6 +432,7 @@ function winterAction(): [string, () => void] {
   return [
     "Voir Le Grand Hiver",
     () => {
+      if (practice) return leavePractice();
       dialog.close();
       trials.previewWinter();
     },
@@ -415,7 +441,7 @@ function winterAction(): [string, () => void] {
 el("#journal").onclick = () => {
   const wish = request(s);
   const relief = wish?.i === 0;
-  const dawns = trials.dawns();
+  const dawns = practice ? 0 : trials.dawns();
   const actions: [string, () => void][] = [];
   if (wish && !wish.pending)
     actions.push([
@@ -435,7 +461,7 @@ el("#journal").onclick = () => {
         else dialog.close();
       },
     ]);
-  if (relief) actions.push(winterAction());
+  if (relief && !practice) actions.push(winterAction());
   modal(
     "Chroniques",
     [
@@ -532,7 +558,7 @@ function openVillage() {
         hud();
       },
     ]);
-  actions.push(winterAction());
+  if (!practice) actions.push(winterAction());
   modal(
     levels[s.level - 1],
     [
@@ -610,6 +636,12 @@ el("aside").onclick = () => {
 };
 const atlas = navigation(s, game, {
   replaceWorld,
+  beginPractice,
+  leavePractice: practice ? leavePractice : undefined,
+  practiceGoal: practice?.originalTitle,
+  practiceOrigin: practice
+    ? { island: practice.island, tick: practice.state.t }
+    : undefined,
   pause: () => pause,
   speed: () => speed,
   toggle: () => el("#pause").click(),
@@ -642,6 +674,11 @@ const trials = arena(s, game, paths, (alreadySaved) => {
   if (!alreadySaved) persist();
   hud();
 });
+if (practice) {
+  el("#trials").textContent = "↶ Fin";
+  el("#trials").setAttribute("aria-label", "Revenir à mon royaume");
+  el("#trials").onclick = leavePractice;
+}
 const guide = [
   "Éteint les feux et combat la sécheresse",
   "Plante des arbres sur les terres libres",
@@ -1315,7 +1352,11 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-if (saved && location.hash === "#nouvelle") {
+if (practice) {
+  start();
+  el("#pause").click();
+  atlas.open(practice.island);
+} else if (saved && location.hash === "#nouvelle") {
   history.replaceState(null, "", location.pathname);
   start();
 }

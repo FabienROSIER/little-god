@@ -51,6 +51,7 @@ export type Person = Point & {
 type WoodPrayer = { until: number; trees: number[] };
 export type State = {
   version: number;
+  turningPoint?: import("./turning-point.ts").TurningPoint;
   seed: number;
   rng: number;
   t: number;

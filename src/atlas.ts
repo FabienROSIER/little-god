@@ -27,7 +27,6 @@ import {
   flags,
   gods,
   hostile,
-  order,
   orders,
   offersWelcomeCargo,
   pactCancelsFleet,
@@ -46,6 +45,7 @@ import { chart } from "./seascape";
 import type { view } from "./view";
 import { create, type State } from "./sim";
 import { save } from "./save";
+import { replayPoint, takeOrder, type TurningPoint } from "./turning-point";
 import { tone } from "./audio";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -100,6 +100,10 @@ export function navigation(
   game: ReturnType<typeof view>,
   controls: {
     replaceWorld: (next: State) => boolean;
+    beginPractice: () => boolean;
+    leavePractice?: () => void;
+    practiceGoal?: string;
+    practiceOrigin?: { island: number; tick: number };
     pause: () => boolean;
     speed: () => number;
     toggle: () => void;
@@ -311,6 +315,11 @@ export function navigation(
     controls.toggle();
     update();
   };
+  if (controls.leavePractice) {
+    const exit = $("practice-exit");
+    exit.hidden = false;
+    exit.onclick = controls.leavePractice;
+  }
   $("seaSpeed").onclick = () => {
     controls.faster();
     update();
@@ -385,11 +394,21 @@ export function navigation(
           .join("\n"),
       );
   };
+  function canWaitAtDeparture() {
+    const point = controls.practiceOrigin;
+    return (
+      !!point &&
+      point.island === selected &&
+      point.tick === s.t &&
+      controls.pause() &&
+      !s.realm?.ships.some((f) => f.god === 0 && f.mission === "colonize")
+    );
+  }
   function click(key: string, island = selected) {
     const r = s.realm!;
     const commit = () => {
       const previousFleets = r.ships.length;
-      const msg = order(s, island, key);
+      const msg = takeOrder(s, island, key);
       const launched = r.ships.length > previousFleets;
       $("notice").textContent = msg;
       if (
@@ -549,7 +568,23 @@ export function navigation(
           : tags[selected];
         focus?.focus({ preventScroll: true });
       }
-    } else if (k === "ascend") {
+    } else if (k === "wait-at-departure") {
+      if (!canWaitAtDeparture()) return;
+      controls.toggle();
+      if (e.detail === 0) $("seaPause").focus({ preventScroll: true });
+    } else if (k === "turning-point") {
+      const match = replayPoint(s);
+      if (!match || controls.leavePractice) return;
+      controls.modal(
+        "Et si… ?",
+        "Reviens au moment où tu as décidé de fonder " + match.name +
+        ". Tu peux choisir un autre cap. Ton royaume reste intact : aucun changement de l’essai n’y sera enregistré.",
+        [["Essayer cette bifurcation", () => {
+          if (!controls.beginPractice())
+            document.querySelector("#modal-description")!.textContent = "Impossible d’ouvrir l’essai. Royaume conservé.";
+        }]],
+      );
+    } else if (k === "ascend" && !controls.leavePractice) {
       const confirmMap = (choice: AscensionMap) => {
         const same = choice === "same";
         controls.modal(
@@ -589,6 +624,15 @@ export function navigation(
       );
     } else click(k);
   };
+  let renderedPoint: TurningPoint | undefined;
+  let canReplay = false;
+  function showTurningPoint() {
+    if (renderedPoint !== s.turningPoint) {
+      renderedPoint = s.turningPoint;
+      canReplay = !!replayPoint(s);
+    }
+    return canReplay;
+  }
   let frozenLayout: string | undefined;
   const invalidateMap = () => {
     frozenLayout = undefined;
@@ -802,6 +846,12 @@ export function navigation(
         ? "Victoire · " + r.victories.join(", ")
         : "Chemins de victoire";
       html = "<h2>" + greatest + "</h2>";
+      if (controls.practiceGoal) {
+        html +=
+          '<p class="practice-banner practice-verdict"><strong>Premiers titres</strong><br>' +
+          "Royaume : " + controls.practiceGoal + "<br>" +
+          "Cet essai : " + (r.victories[0] ?? "aucun titre") + "</p>";
+      }
       const truce = diplomaticTruceAdvice(s);
       if (truce) {
         const god = gods[truce.port.owner];
@@ -837,8 +887,13 @@ export function navigation(
                 " îles contrôlées ou alliées."
               : "Panthéon atteint") +
         "</p>";
-      if (r.victories.length)
+      if (r.victories.length && !controls.leavePractice) {
         html += '<button data-action="ascend">Ascension</button>';
+        if (showTurningPoint())
+          html += '<button data-action="turning-point">Et si… ?</button>';
+        else
+          html += '<p>Ton premier départ pourra être rejoué dans un prochain royaume.</p>';
+      }
       const known = r.lands.filter((land) => land.known).length;
       const allies = new Set(
         r.lands
@@ -1261,7 +1316,12 @@ export function navigation(
         !battle && !zoom
           ? actions.find((a) => a.id === "settle" && !a.reason)
           : undefined;
-      if (settle) html += orderButton(settle);
+      if (settle) {
+        html += canWaitAtDeparture()
+          ? '<div class="practice-choices">' + orderButton(settle) +
+            '<button data-action="wait-at-departure">Garder les colons<small>Reprendre le temps</small></button></div>'
+          : orderButton(settle);
+      }
       if (priorityNote && !priorityBadge)
         html += '<p class="income">' + priorityNote + "</p>";
       if (
@@ -1347,6 +1407,8 @@ export function navigation(
             ? '<div class="visit-controls">' + zoomButton + census + "</div>"
             : zoomButton) + html;
     }
+    if (controls.leavePractice)
+      html = '<div class="practice-banner">Autre histoire · non sauvegardée</div>' + html;
     if (html !== last) {
       const panelView = selected + ":" + tab + ":" + zoom;
       const focused = document.activeElement;
@@ -1436,6 +1498,7 @@ export function navigation(
   }
   return {
     active,
+    open,
     render,
     update,
     receiveBattleOutcome,
