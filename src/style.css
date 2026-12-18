@@ -349,18 +349,27 @@ article {
   dialog[open] > #close {
     margin-bottom: 0;
   }
-  /* The offensive outcome must not hide either action as text wraps. */
-  dialog[open][data-offensive-confirmation] > article {
+  /* Terms may scroll; neither confirmation action may be covered. */
+  dialog[open]:is([data-offensive-confirmation],[data-trade-confirmation]) > article {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     overflow: hidden;
     line-height: 1.4;
   }
-  dialog[open][data-offensive-confirmation] #modal-description {
+  dialog[open]:is([data-offensive-confirmation],[data-trade-confirmation]) #modal-description {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
+  }
+  dialog[open][data-trade-confirmation] {
+    padding-block: 8px;
+  }
+  dialog[open][data-trade-confirmation] > h2 {
+    margin-block: 2px 6px;
+  }
+  dialog[open][data-trade-confirmation] article > button {
+    margin-block: 3px 4px;
   }
 }
 @media (min-width: 551px) and (max-height: 520px) {
@@ -836,4 +845,15 @@ dialog button:disabled {
 #trade-receipt strong {
   color: #ffdd91;
   font-size: 12px;
+}
+
+@media (min-width: 500px) and (max-height: 360px) {
+  /* Make short trade contracts readable in one view without smaller text. */
+  dialog[open][data-trade-confirmation] {
+    width: min(calc(100vw - 32px), 528px);
+    max-height: calc(100dvh - 12px);
+  }
+  dialog[open][data-trade-confirmation] > article {
+    line-height: 1.24;
+  }
 }
