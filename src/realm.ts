@@ -115,6 +115,12 @@ export type Realm = {
   lands: Land[];
   ships: Fleet[];
   pacts: number[];
+  landingPriority?: {
+    land: number;
+    recognizedAt: number;
+    cap?: number;
+    until?: number;
+  } | null;
   gold: number;
   earned: number;
   history: string[];
@@ -314,6 +320,105 @@ export function offersWelcomeCargo(s: State, r: Realm, from: Land) {
     receivingPortOpen(s, r)
   );
 }
+const foundingPrice = { wood: 18, food: 24, stone: 6 } as const;
+const landingPriorityWindow = 600;
+const landingPriorityCap = 900;
+const reconnaissanceLifetime = 7200;
+
+const recognitionEnd = (p: NonNullable<Realm["landingPriority"]>) =>
+  p.recognizedAt + reconnaissanceLifetime;
+const landingDeadline = (p: NonNullable<Realm["landingPriority"]>) =>
+  p.until ?? p.cap ?? recognitionEnd(p);
+
+export function sanitizeLandingPriority(r: Realm) {
+  const p = r.landingPriority;
+  if (p === undefined || p === null) return;
+  const land = r.lands[p.land];
+  if (
+    !Number.isSafeInteger(p.land) ||
+    !Number.isSafeInteger(p.recognizedAt) ||
+    p.recognizedAt < 0 ||
+    p.recognizedAt > r.time ||
+    recognitionEnd(p) <= r.time ||
+    p.land <= 1 ||
+    !land?.known ||
+    land.owner !== -1 ||
+    (p.cap !== undefined &&
+      (!Number.isSafeInteger(p.cap) ||
+        p.cap <= r.time ||
+        p.cap > r.time + landingPriorityCap ||
+        p.cap > recognitionEnd(p))) ||
+    (p.until !== undefined &&
+      (!Number.isSafeInteger(p.until) ||
+        p.cap === undefined ||
+        p.until > p.cap ||
+        p.until <= r.time ||
+        p.until > r.time + landingPriorityWindow))
+  )
+    r.landingPriority = null;
+}
+
+function navalBusy(r: Realm, id: number) {
+  return r.ships.some((f) => f.to === id && f.mission !== "trade");
+}
+
+function foundingBlock(s: State, busy: boolean) {
+  return busy
+    ? "Navire en route"
+    : s.level < 4
+      ? "Village niveau 4"
+      : s.people.length < 12
+        ? "12 habitants requis"
+        : "";
+}
+
+function canPayFounding(s: State, r: Realm, id: number) {
+  return (
+    !foundingBlock(s, navalBusy(r, id)) &&
+    s.wood >= foundingPrice.wood &&
+    s.food >= foundingPrice.food &&
+    s.stone >= foundingPrice.stone
+  );
+}
+
+function advanceLandingPriority(s: State, r: Realm) {
+  sanitizeLandingPriority(r);
+  const p = r.landingPriority;
+  if (!p || s.level < 4) return;
+  p.cap ??= Math.min(r.time + landingPriorityCap, recognitionEnd(p));
+  if (p.until === undefined && canPayFounding(s, r, p.land))
+    p.until = Math.min(p.cap, r.time + landingPriorityWindow);
+}
+
+export function firstLandingPriorityCountdown(s: State) {
+  const r = s.realm;
+  const p = r?.landingPriority;
+  if (!r || !p) return;
+  const land = r.lands[p.land];
+  const date = landingDeadline(p);
+  if (!land?.known || land.owner !== -1 || p.cap === undefined || date <= r.time)
+    return;
+  return { land, ticks: date - r.time, payable: canPayFounding(s, r, p.land) };
+}
+
+export function firstLandingPriorityText(s: State, id: number) {
+  const r = s.realm;
+  const p = r?.landingPriority;
+  const land = r?.lands[id];
+  if (!r || p?.land !== id || !land?.known || land.owner !== -1) return;
+  const date = landingDeadline(p);
+  if (date <= r.time) return;
+  const left = Math.ceil((date - r.time) / 10);
+  const duration = left > 60
+    ? Math.floor(left / 60) + " min" + (left % 60 ? " " + (left % 60) + " s" : "")
+    : left + " s";
+  if (p.cap === undefined)
+    return "Priorité de fondation au niveau 4 · expire dans " + duration + ".";
+  return p.until === undefined
+    ? "Prépare ta fondation · priorité " + duration + " maximum."
+    : "Priorité de fondation · " + duration + ".";
+}
+
 const reliefFood = 16;
 const defensiveReinforce = 18;
 const shieldDuration = 600;
@@ -720,6 +825,19 @@ function settle(
   }
   if (f.mission === "explore") {
     if (l.known) return;
+    if (
+      f.god === 0 &&
+      s.level <= 4 &&
+      r.landingPriority === undefined &&
+      l.id > 1 &&
+      l.owner === -1 &&
+      !r.lands.some((port) => port.id && port.owner === 0) &&
+      !r.ships.some(
+        (boat) =>
+          boat.mission === "colonize" && (boat.god === 0 || boat.to === l.id),
+      )
+    )
+      r.landingPriority = { land: l.id, recognizedAt: r.time };
     l.known = true;
     const entry = name + " découverte · " + biomes[l.kind];
     news(r, entry);
@@ -853,7 +971,11 @@ function rivalTurn(s: State, r: Realm) {
         : rivals[Math.floor(random(r) * rivals.length)],
     god = origin.owner;
   const free = r.lands.filter(
-    (l) => l.owner < 0 && l.id !== 1 && !r.ships.some((f) => f.to === l.id),
+    (l) =>
+      l.owner < 0 &&
+      l.id !== 1 &&
+      r.landingPriority?.land !== l.id &&
+      !r.ships.some((f) => f.to === l.id),
   );
   if (free.length && (god === 2 || random(r) < 0.25)) {
     sail(r, origin.id, free[0].id, "colonize");
@@ -922,6 +1044,7 @@ export function advance(
     for (const f of r.ships)
       if (r.time >= f.end) settle(s, r, f, onTrade, onBattle, onExploration);
     r.ships = r.ships.filter((f) => r.time < f.end);
+    advanceLandingPriority(s, r);
     progress(s, r);
     if (r.time >= r.next) rivalTurn(s, r);
   }
@@ -1003,7 +1126,7 @@ export function orders(s: State, id: number) {
     l = r.lands[id],
     items: Order[] = [];
   const target = r.ships.find((f) => f.to === id && hostile(f));
-  const busy = r.ships.some((f) => f.to === id && f.mission !== "trade");
+  const busy = navalBusy(r, id);
   const own = l.owner === 0,
     friend = allied(r, l);
   const costNames = {
@@ -1098,18 +1221,13 @@ export function orders(s: State, id: number) {
     add(
       "settle",
       "Fonder une colonie",
-      { wood: 18, food: 24, stone: 6 },
+      foundingPrice,
       () => {
         sail(r, 0, id, "colonize");
         r.ships.at(-1)!.founders = s.people.splice(-5);
+        r.landingPriority = null;
       },
-      busy
-        ? "Navire en route"
-        : s.level < 4
-          ? "Village niveau 4"
-          : s.people.length < 12
-            ? "12 habitants requis"
-            : "",
+      foundingBlock(s, busy),
     );
     return items;
   }

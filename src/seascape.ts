@@ -23,6 +23,7 @@ export function chart(
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.012;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let focus = 0,
     shadowClock = 0,
     yaw = 0;
@@ -181,12 +182,17 @@ export function chart(
     stretch = zoom
       ? 1
       : Math.max(1, Math.min(1.86, (rect.width / rect.height) * 0.87));
-    const action = zoom && r.ships.find((f) => f.to === selected && hostile(f));
+    // Keep a player-chosen close-up still during automatic landing cues.
+    const reduced = reducedMotion.matches;
+    const action =
+      !reduced && zoom && r.ships.find((f) => f.to === selected && hostile(f));
     const goal = action
       ? Math.min(1, Math.max(0, 1 - (action.arrival - r.time) / 40))
       : 0;
     focus =
-      !zoom || !dt ? goal : focus + (goal - focus) * (1 - Math.exp(-7 * dt));
+      reduced || !zoom || !dt
+        ? goal
+        : focus + (goal - focus) * (1 - Math.exp(-7 * dt));
     const land = r.lands[selected],
       u = zoom ? land.x : 0,
       w = zoom ? land.z + focus * 1.78 : 0;

@@ -517,34 +517,25 @@ function harbor(
     z = coast + 1;
   add("stone", tar, 1.25, y, z, 0.88, 0.56, 2.08);
   add("stone", 0x427b79, 1.25, y + 0.115, z, 0.85, 0.3, 2.01);
-  if (!mini) add("box", pale, 1.25, y + 0.24, z + 0.37, 0.47, 0.07, 0.25);
+  if (!mini)
+    add("box", pale, 0.98, 0.38, coast + 1.72, 0.63, 0.075, 0.24, 0, 0.14);
   const mx = 1.12,
     mz = z + 0.055,
     yaw = 0.93,
     dx = Math.cos(yaw),
     dz = -Math.sin(yaw);
   add("pole", tar, mx, y + 1.0, mz, 0.085, 1.92, 0.085);
+  // The service boat is at the quay. Active fleets raise their own sails.
   add(
-    "wedge",
+    "box",
     0xffebbd,
-    mx + dx * 0.57,
-    y + 1.08,
-    mz + dz * 0.57,
-    1.14,
-    1.42,
-    0.055,
+    mx + dx * 0.32,
+    y + 0.75,
+    mz + dz * 0.32,
+    0.75,
+    0.13,
+    0.13,
     yaw,
-  );
-  add(
-    "wedge",
-    0xcf6950,
-    mx - dx * 0.35,
-    y + 0.91,
-    mz - dz * 0.35,
-    0.7,
-    0.94,
-    0.052,
-    yaw + Math.PI,
   );
   add("wedge", 0xe9a64a, mx + 0.17, y + 1.88, mz, 0.34, 0.16, 0.04);
 }
