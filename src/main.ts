@@ -308,12 +308,15 @@ function modal(
     return b;
   };
   if (lead) {
-    article.prepend(actionButton(lead.action));
+    const row = document.createElement("div");
+    row.className = "modal-lead";
     if (lead.text) {
       const introduction = document.createElement("p");
       introduction.textContent = lead.text;
-      article.prepend(introduction);
+      row.append(introduction);
     }
+    row.append(actionButton(lead.action));
+    article.prepend(row);
   }
   if (priority) {
     const summary = document.createElement("p");
@@ -540,7 +543,7 @@ function openVillage() {
     ? {
         text: harborFirst
           ? "4e maison d’abord pour ouvrir le port. Le champ viendra après."
-          : "Champ d’abord pour les vivres. Tu peux avancer la 4e maison pour ouvrir le port plus tôt.",
+          : "Champ d’abord pour les vivres. La 4e maison peut ouvrir le port plus tôt.",
         action: [
           harborFirst ? "Revenir au champ d’abord" : "4e maison d’abord",
           () => {
