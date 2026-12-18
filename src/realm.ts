@@ -598,6 +598,28 @@ export function diplomaticTruceAdvice(
   const action = orders(s, 0).find((o) => o.id === "peace" && !o.reason);
   if (action) return { port: r.lands[danger.to], action };
 }
+const assaultTargetPenalty = 30;
+const assaultElsewherePenalty = 5;
+
+export function offensiveOrderWarning(r: Realm, target: Land) {
+  const localLoss = Math.min(assaultTargetPenalty, Math.max(0, target.faith));
+  const otherLoss = r.lands.some(
+    (land) => land.known && land.owner > 0 && land !== target && land.faith > 0,
+  );
+  const mayHaveUnknownLoss = r.lands.some((land) => !land.known);
+  const local = localLoss ? "−" + localLoss + " ici" : "";
+  const elsewhere = otherLoss || mayHaveUnknownLoss
+    ? "jusqu’à −" + assaultElsewherePenalty + " ailleurs"
+    : "";
+  const influence = [local, elsewhere].filter(Boolean).join(" et ");
+  return [
+    "Départ : " + (r.war ? "guerre déjà ouverte" : "guerre ouverte") +
+      (influence ? ", influence " + influence : ", aucune influence à perdre") + ".",
+    "Victoire : les rivaux se fortifient.",
+    "Rappel avant l’arrivée : moitié bois/vivres ; n’annule ni la guerre ni la perte d’influence.",
+  ].join("\n");
+}
+
 export function risk(s: State, l: Land, r: Realm) {
   const diff = might(s) - defense(l, r);
   return diff <= 0
@@ -1436,10 +1458,10 @@ export function orders(s: State, id: number) {
           r.war = true;
           r.next = Math.min(r.next, r.time + 300);
           sail(r, 0, id, "attack", might(s));
-          l.faith = Math.max(0, l.faith - 30);
+          l.faith = Math.max(0, l.faith - assaultTargetPenalty);
           for (const other of r.lands)
             if (other.owner > 0 && other !== l)
-              other.faith = Math.max(0, other.faith - 5);
+              other.faith = Math.max(0, other.faith - assaultElsewherePenalty);
         },
         s.level < 5
           ? "Village niveau 5"

@@ -19,6 +19,7 @@ import {
   firstLandingPriorityText,
   risk,
   resistance,
+  offensiveOrderWarning,
   might,
   flags,
   gods,
@@ -347,7 +348,7 @@ export function navigation(
           defense(r.lands[island], r) +
           ". À égalité, la défense gagne." +
           (support
-            ? "\n\nAppui à demander après le départ : " +
+            ? "\nAppui après départ : " +
               support.name +
               " · " +
               seconds(support.travel) +
@@ -359,8 +360,7 @@ export function navigation(
               support.food +
               " vivres locaux."
             : "") +
-          (support ? "\n" : " ") +
-          "Conquérir fortifie les rivaux et accélère leurs ripostes. Rappeler la flotte avant l’arrivée rend la moitié du bois et des vivres.",
+          "\n" + offensiveOrderWarning(r, r.lands[island]),
         break:
           "La rupture annule les routes avec cet allié et efface ton influence chez lui." +
           (endsSupport
