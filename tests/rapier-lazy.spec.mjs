@@ -129,7 +129,8 @@ test("La prière débloque et précharge la Foudre, sans rejouer un éclair déj
     });
     await prepared(page, village);
     await page.goto(baseURL);
-    await expect(page.locator("#resume")).toBeEnabled();
+    // The title only unlocks after the main chunk and WebGL scene have booted.
+    await expect(page.locator("#resume")).toBeEnabled({ timeout: 15_000 });
     expect(requests.length).toBe(0);
     await page.locator("#resume").tap();
     expect(requests.length).toBe(0);
@@ -191,7 +192,8 @@ test("Une sauvegarde avancée démarre le chargement à Continuer, même si le r
     Object.assign(village, { glory: 100, t: 2200, event: 99999 });
     await prepared(page, village);
     await page.goto(baseURL);
-    await expect(page.locator("#resume")).toBeEnabled();
+    // The title only unlocks after the main chunk and WebGL scene have booted.
+    await expect(page.locator("#resume")).toBeEnabled({ timeout: 15_000 });
     expect(requests.length).toBe(0);
     const departure = page.waitForRequest((r) => asset.test(r.url()));
     await page.locator("#resume").tap();

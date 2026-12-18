@@ -68,7 +68,12 @@ for (const [label, width, height] of [
         const pin = page.locator("#land-" + target.id),
           enemy = page.locator("#land-" + rival);
         const unmarked = await pin.boundingBox();
-        await page.locator("[data-action=explore]").tap();
+        const orderButton = page.locator("[data-action=explore]");
+        await expect(orderButton).toContainText("4 bois · 4 vivres");
+        await expect(orderButton).toContainText("Traversée ≈ 10 s de jeu");
+        await expect(orderButton).not.toContainText(target.name);
+        await expect(orderButton).toBeInViewport({ ratio: 1 });
+        await orderButton.tap();
         await expect(page.locator("#dispatch")).not.toContainText(target.name);
         await expect(pin).toHaveAttribute("data-eta", "En mer · 10 s");
         await expect(pin).toHaveAccessibleName(

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { height } from "./world";
 import { batch } from "./models";
+import { civilSail } from "./civil-sail";
 import { boardingFigure } from "./boarding-figures";
 import { flags, resistance, hostile, type Realm, type Land } from "./realm";
 import { province } from "./province";
@@ -75,12 +76,13 @@ export function chart(
     c: number,
     size: number,
     wake: boolean,
-    kind: "appui" | "galley" | "civil",
+    kind: "appui" | "galley" | "civil" | "scout",
   ) {
     const appui = kind === "appui",
-      rowed = kind === "galley";
+      rowed = kind === "galley",
+      scout = kind === "scout";
     const y = size * (0.18 + Math.sin(t * 3 + x) * 0.035);
-    put("stone", 0x663525, x, y, z, 0.77 * size, 0.52 * size, 1.86 * size, yaw);
+    put("stone", 0x663525, x, y, z, (scout ? 0.60 : 0.77) * size, 0.52 * size, 1.86 * size, yaw);
     const forwardX = appui ? Math.sin(yaw) * size : 0,
       forwardZ = appui ? Math.cos(yaw) * size : 0,
       mastX = x + forwardX * 0.47,
@@ -89,23 +91,24 @@ export function chart(
       "pole",
       0x663525,
       mastX,
-      y + (appui ? 0.76 : rowed ? 0.59 : 0.83) * size,
+      y + (appui ? 0.76 : rowed ? 0.59 : scout ? 1.12 : 0.83) * size,
       mastZ,
       0.08 * size,
-      (appui ? 1.5 : rowed ? 1.15 : 1.68) * size,
+      (appui ? 1.5 : rowed ? 1.15 : scout ? 2.23 : 1.68) * size,
       0.08 * size,
     );
-    put(
-      "box",
-      rowed ? c : 0xfff5cc,
-      mastX,
-      y + (appui ? 0.9 : rowed ? 0.7 : 0.95) * size,
-      mastZ,
-      (appui ? 0.83 : rowed ? 1.06 : 0.95) * size,
-      (appui ? 0.98 : rowed ? 0.57 : 1.04) * size,
-      0.14 * size,
-      yaw + 0.48,
-    );
+    if (appui || rowed)
+      put(
+        "box",
+        rowed ? c : 0xfff5cc,
+        mastX,
+        y + (appui ? 0.9 : 0.7) * size,
+        mastZ,
+        (appui ? 0.83 : 1.06) * size,
+        (appui ? 0.98 : 0.57) * size,
+        0.14 * size,
+        yaw + 0.48,
+      );
     if (appui) {
       // Reassign the stripe and pennant boxes to a second mast and sail.
       // Same material batches and triangle budget; keep the divine colour.
@@ -148,29 +151,7 @@ export function chart(
           0.18 * size,
           yaw - side * 0.24,
         );
-    } else {
-      put(
-        "box",
-        c,
-        x,
-        y + 0.97 * size,
-        z,
-        1 * size,
-        0.25 * size,
-        0.19 * size,
-        yaw + 0.48,
-      );
-      put(
-        "box",
-        c,
-        x + 0.2 * size,
-        y + 1.62 * size,
-        z,
-        0.51 * size,
-        0.25 * size,
-        0.08 * size,
-      );
-    }
+    } else civilSail(put, x, y, z, yaw, c, size, scout);
     if (!wake) return;
     for (let j = 0; j < 4; j++)
       put(
@@ -347,7 +328,13 @@ export function chart(
         flags[f.god],
         zoom ? 0.52 : 1.18,
         !guide.length,
-        f.mission === "support" ? "appui" : hostile(f) ? "galley" : "civil",
+        f.mission === "support"
+          ? "appui"
+          : hostile(f)
+            ? "galley"
+            : f.mission === "explore"
+              ? "scout"
+              : "civil",
       );
       if (hostile(f) && (!zoom || b.id === selected)) {
         const cx = horizontal(b),

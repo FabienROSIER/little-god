@@ -1309,7 +1309,7 @@ function frame(now: number) {
       ui = now;
     }
   }
-  if (atlas.active()) atlas.render(stopped ? 0 : dt);
+  if (atlas.active()) atlas.render(stopped ? 0 : dt, stopped);
   else game.render(dt, title, stopped, !title && !el("main").hidden);
   requestAnimationFrame(frame);
 }

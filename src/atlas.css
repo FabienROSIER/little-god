@@ -580,3 +580,8 @@ main #archipel.danger {
   width: 100%;
   margin-inline: 0;
 }
+/* Keep the warning and purchase together on the short touch panel. */
+#info p[data-route-opening] {
+  margin: 0;
+  line-height: 1.25;
+}
