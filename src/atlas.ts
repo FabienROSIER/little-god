@@ -19,6 +19,7 @@ import {
   firstLandingPriorityText,
   risk,
   resistance,
+  offensiveOrderWarning,
   might,
   flags,
   gods,
@@ -95,6 +96,7 @@ export function navigation(
       title: string,
       text: string,
       actions?: [string, () => void][],
+      opening?: "offensive-confirmation",
     ) => void;
   },
 ) {
@@ -106,7 +108,8 @@ export function navigation(
     lastPanelView = "",
     alertTime = 0,
     shown = -1,
-    lastCombatCheck = s.realm?.time ?? -1;
+    lastCombatCheck = s.realm?.time ?? -1,
+    resumeMap = !!s.realm;
   const atlas = $("atlas"),
     panel = $("info"),
     tags: HTMLButtonElement[] = [];
@@ -191,6 +194,7 @@ export function navigation(
       return;
     }
     const r = realm(s);
+    resumeMap = false;
     recentTrade = undefined;
     lastCombatCheck = r.time;
     r.lands[0].pop = s.people.length;
@@ -206,7 +210,16 @@ export function navigation(
     const r = s.realm;
     const battle =
       r && (warning(r) ?? r.ships.find((f) => activeOffensive(f, r.time)));
-    open(battle?.to ?? firstLandingPriorityCountdown(s)?.land.id ?? 0);
+    const sailing =
+      resumeMap && r ? r.ships.filter((fleet) => playerCrossing(fleet, r.time)) : [];
+    // Reorient only on the first opening after reload, without revealing the destination.
+    const exploration =
+      sailing.length === 1 && sailing[0].mission === "explore"
+        ? sailing[0].to
+        : undefined;
+    open(
+      battle?.to ?? firstLandingPriorityCountdown(s)?.land.id ?? exploration ?? 0,
+    );
   };
   const waters = $("waters");
   let drag = 0,
@@ -347,7 +360,7 @@ export function navigation(
           defense(r.lands[island], r) +
           ". À égalité, la défense gagne." +
           (support
-            ? "\n\nAppui à demander après le départ : " +
+            ? "\nAppui après départ : " +
               support.name +
               " · " +
               seconds(support.travel) +
@@ -359,25 +372,29 @@ export function navigation(
               support.food +
               " vivres locaux."
             : "") +
-          (support ? "\n" : " ") +
-          "Conquérir fortifie les rivaux et accélère leurs ripostes. Rappeler la flotte avant l’arrivée rend la moitié du bois et des vivres.",
+          "\n" + offensiveOrderWarning(r, r.lands[island]),
         break:
           "La rupture annule les routes avec cet allié et efface ton influence chez lui." +
           (endsSupport
             ? " Ses renforts feront demi-tour et leur appui ne comptera plus dans l’offensive."
             : ""),
       };
-      controls.modal(r.lands[island].name, descriptions[key], [
+      controls.modal(
+        r.lands[island].name,
+        descriptions[key],
         [
-          "Confirmer",
-          () => {
-            ($("close") as HTMLButtonElement).click();
-            alertTime = 0;
-            selected = island;
-            commit();
-          },
+          [
+            "Confirmer",
+            () => {
+              ($("close") as HTMLButtonElement).click();
+              alertTime = 0;
+              selected = island;
+              commit();
+            },
+          ],
         ],
-      ]);
+        key === "attack" ? "offensive-confirmation" : undefined,
+      );
     } else commit();
   }
   panel.onclick = (e) => {
@@ -817,7 +834,7 @@ export function navigation(
             ? '<p class="income">' + (l.id ? recentTrade.atOrigin : recentTrade.atCapital) + "</p>"
             : "";
         if (l.id && !battle) {
-          const commerce = tradeReadout(r, l.id);
+          const commerce = tradeReadout(r, l.id, s.level);
           if (commerce) html += "<p>" + commerce + "</p>";
           html += receipt;
         }
@@ -908,8 +925,9 @@ export function navigation(
             "</p>" + receipt;
         }
       } else
-        html +=
-          "<p>Envoie un navire pour découvrir ses ressources et ses habitants.</p>";
+        html += voyages.some((fleet) => fleet.mission === "explore" && fleet.to === selected)
+          ? "<p>L’île se dévoile à l’arrivée du navire.</p>"
+          : "<p>Envoie un navire pour découvrir ses ressources et ses habitants.</p>";
       if (welcome && (selected === 0 || selected === welcome.from))
         html +=
           '<p class="voyage" data-welcome-transit>Caisse de ' +
@@ -1083,8 +1101,12 @@ export function navigation(
       }
       if (!zoom && !visit)
         html = battle ? zoomButton + html : html + zoomButton;
-      if (!battle && l.known && l.owner >= 0 && zoom)
-        html += '<button data-action="census">Voir les habitants</button>';
+      const census =
+        !battle && l.known && l.owner >= 0 && zoom
+          ? '<button data-action="census">Voir les habitants</button>'
+          : "";
+      const nearReturn = census && l.id > 0 && l.pop > 0;
+      if (!nearReturn) html += census;
       if (battle) {
         const priority = [
           "grace",
@@ -1122,7 +1144,11 @@ export function navigation(
         if (!a.id.startsWith("reinforce-") && a !== advisedAction && a !== settle)
           html += orderButton(a);
       // The island pins are hidden in close-up; expose the return before details.
-      if (zoom && !hasSupport) html = zoomButton + html;
+      if (zoom && !hasSupport)
+        html =
+          (nearReturn
+            ? '<div class="visit-controls">' + zoomButton + census + "</div>"
+            : zoomButton) + html;
     }
     if (html !== last) {
       const panelView = selected + ":" + tab + ":" + zoom;

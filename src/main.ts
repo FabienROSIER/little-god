@@ -220,10 +220,13 @@ function modal(
   name: string,
   body: string,
   actions: ModalAction[] = [],
-  openedOnPointerUp = false,
+  opening: boolean | "offensive-confirmation" = false,
   lead?: ModalLead,
 ) {
   game.fx.resetTradeReceipt();
+  const openedOnPointerUp = opening === true;
+  const fixedActions = opening === "offensive-confirmation";
+  dialog.toggleAttribute("data-offensive-confirmation", fixedActions);
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;
   const heading = el("dialog h2");
@@ -232,9 +235,10 @@ function modal(
   const description = document.createElement("div");
   description.id = "modal-description";
   description.innerText = body;
+  if (fixedActions) description.tabIndex = 0;
   article.replaceChildren(description);
   dialog.setAttribute("aria-label", name);
-  if (openedOnPointerUp)
+  if (openedOnPointerUp || fixedActions)
     dialog.setAttribute("aria-describedby", description.id);
   else dialog.removeAttribute("aria-describedby");
   const actionButton = ([text, fn, disabled]: ModalAction) => {
