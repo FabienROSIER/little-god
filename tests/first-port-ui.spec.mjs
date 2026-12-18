@@ -125,3 +125,54 @@ for (const viewport of [
     },
   );
 }
+
+test("Le raccourci de première exploration garde un fil clavier à 320", async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 568 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    await page.addInitScript(
+      (initial) =>
+        localStorage.setItem("little-god-v1", JSON.stringify(initial)),
+      firstPort(),
+    );
+    await page.goto(baseURL);
+    await touch(page, page.locator("#resume"));
+    await touch(page, page.locator("#hint"));
+    await touch(page, page.locator("#seaPause"));
+    const before = await saved(page);
+    const panel = page.locator("#info");
+    const suggest = panel.locator('[data-action="suggest-exploration"]');
+    await suggest.focus(); // Establish the starting control; do not activate by mouse.
+    await page.keyboard.press("Enter");
+    const heading = panel.getByRole("heading", { name: "Terre inconnue" });
+    await expect(heading).toBeVisible();
+    const focused = await page.evaluate(() => document.activeElement.tagName);
+    await page.keyboard.press("Tab");
+    const afterTab = await page.evaluate(() => ({
+      id: document.activeElement.id,
+      action: document.activeElement.dataset.action,
+    }));
+    expect({ focused, action: afterTab.action, id: afterTab.id }).toEqual({
+      focused: "H2",
+      action: "explore",
+      id: "",
+    });
+    expect(await saved(page)).toEqual(before);
+    await page.keyboard.press("Enter");
+    const launched = await saved(page);
+    expect(launched.realm.ships.map((f) => f.mission)).toEqual(["explore"]);
+    expect([before.wood - launched.wood, before.food - launched.food]).toEqual([
+      4, 4,
+    ]);
+    await expect(heading).toHaveText("Terre inconnue");
+    await expect(panel.locator('[data-action="explore"]')).toBeDisabled();
+  } finally {
+    await page.close();
+  }
+});

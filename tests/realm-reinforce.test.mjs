@@ -100,7 +100,7 @@ test("nouvelle carte : au même instant l’alliée arrive, la colonie est trop 
 });
 
 test("sauvegarde de l’ancienne carte et d’un équipage en mer, sans double retour", () => {
-  const original = resume(structuredClone(oldWorld));
+  const original = structuredClone(oldWorld);
   assert.deepEqual(
     original.realm.lands.map(({ x, z }) => [x, z]),
     historicalChart,
@@ -112,6 +112,11 @@ test("sauvegarde de l’ancienne carte et d’un équipage en mer, sans double r
   const embarked = fleet(original, 1);
   assert.equal(embarked.arrival - embarked.start, 145);
   const town = resume(original);
+  assert.notDeepEqual(
+    town.realm.lands.map(({ x, z }) => [x, z]),
+    historicalChart,
+  );
+  assert.deepEqual(fleet(town, 1), embarked);
   const crew = fleet(town, 1).detachment.crew;
   const names = new Set(crew.map((p) => p.name));
   assert.equal(town.realm.lands[1].town.people.length, town.realm.lands[1].pop);

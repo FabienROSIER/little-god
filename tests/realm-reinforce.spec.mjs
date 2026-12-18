@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { generate } from "../src/realm.ts";
 import { prepareSylve } from "./fixtures/sylve.mjs";
 
 test("L’offensive ralentit depuis ×4 pour rendre le renfort allié lisible au toucher", async ({
@@ -174,7 +175,7 @@ test("l’ancienne carte montre la force actuelle, les deux ETA et l’appui pr�
           .locator(".voyage")
           .filter({ hasText: "Cendre" });
         await expect(projected).toHaveText(/41 si le renfort arrive/);
-        await expect(allyVoyage).toHaveText(/\b10 s\b/);
+        await expect(allyVoyage).toHaveText(/\b9 s\b/);
         expect(
           await fullyVisible(projected),
           "prévision visible dès le premier envoi",
@@ -197,17 +198,24 @@ test("l’ancienne carte montre la force actuelle, les deux ETA et l’appui pr�
         .filter((f) => f.mission === "support")
         .map((f) => f.from),
     ).toEqual([3, 1]);
+    // Ships launched after the resume use the new geometry, unlike fleets
+    // already at sea in a historical save (covered by the migration tests).
     expect(saved.realm.lands.map(({ x, z }) => [x, z])).toEqual(
-      town.realm.lands.map(({ x, z }) => [x, z]),
+      generate(town.seed).lands.map(({ x, z }) => [x, z]),
     );
+    expect(
+      saved.realm.ships
+        .filter((f) => f.mission === "support")
+        .map((f) => f.arrival - f.start),
+    ).toEqual([90, 159]);
     await expect(
       panel.getByRole("heading", { name: "Appui naval" }),
     ).toBeVisible({ timeout: 2000 });
     const indicators = [
       [panel.locator(".danger"), /Force actuelle · 35 contre 37/],
       [panel.locator(".support-forecast"), /47 si les renforts arrivent/],
-      [panel.locator(".voyage").filter({ hasText: "Cendre" }), /\b10 s\b/],
-      [panel.locator(".voyage").filter({ hasText: "Opale" }), /\b15 s\b/],
+      [panel.locator(".voyage").filter({ hasText: "Cendre" }), /\b9 s\b/],
+      [panel.locator(".voyage").filter({ hasText: "Opale" }), /\b16 s\b/],
     ];
     for (const [locator, copy] of indicators) {
       await expect(locator).toHaveText(copy);

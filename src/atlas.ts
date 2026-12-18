@@ -14,6 +14,7 @@ import {
   colonyRecoveryStock,
   colonyDefenseAdvice,
   defense,
+  faithKnownIslands,
   diplomaticTruceAdvice,
   firstLandingPriorityCountdown,
   firstLandingPriorityText,
@@ -184,6 +185,16 @@ export function navigation(
             (fleet) => fleet.to === land.id && fleet.mission === "explore",
           ),
       );
+  }
+  function faithExplorationTarget() {
+    const r = s.realm;
+    if (
+      !r ||
+      r.lands.filter((l) => l.known).length >= faithKnownIslands ||
+      r.ships.some((fleet) => fleet.god === 0 && fleet.mission === "explore")
+    )
+      return;
+    return explorationTarget();
   }
   function open(id: number) {
     if (s.level < 3) {
@@ -406,8 +417,28 @@ export function navigation(
       return;
     }
     if (k === "suggest-exploration") {
-      const target = explorationTarget();
-      if (target) select(target.id);
+      const fromFaithReport = tab === "realm";
+      const fromPortKeyboard = tab === "land" && e.detail === 0;
+      const target = fromFaithReport
+        ? faithExplorationTarget()
+        : explorationTarget();
+      if (target) {
+        select(target.id);
+        if (fromFaithReport) {
+          const explore = panel.querySelector<HTMLButtonElement>(
+            '[data-action="explore"]',
+          );
+          (explore && !explore.disabled ? explore : tags[target.id])?.focus({
+            preventScroll: true,
+          });
+        } else if (fromPortKeyboard) {
+          const heading = panel.querySelector("h2");
+          if (heading) {
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+          }
+        }
+      }
       return;
     }
     if (k === "census") {
@@ -709,7 +740,9 @@ export function navigation(
             stats.belief +
             " / 80 % · " +
             known +
-            " / 6 îles connues",
+            " / " +
+            faithKnownIslands +
+            " îles connues",
           "Les îles peuplées pèsent plus. La ferveur ne compte pas.",
         ],
         [
@@ -739,6 +772,9 @@ export function navigation(
               count +
               "</span>" +
               (help ? "<small>" + help + "</small>" : "") +
+              (name === "Foi" && faithExplorationTarget()
+                ? '<button data-action="suggest-exploration">Repérer une terre inconnue</button>'
+                : "") +
               "</li>",
           )
           .join("") +
