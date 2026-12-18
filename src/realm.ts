@@ -115,6 +115,12 @@ export type Realm = {
   lands: Land[];
   ships: Fleet[];
   pacts: number[];
+  landingPriority?: {
+    land: number;
+    recognizedAt: number;
+    cap?: number;
+    until?: number;
+  } | null;
   gold: number;
   earned: number;
   history: string[];
@@ -314,6 +320,105 @@ export function offersWelcomeCargo(s: State, r: Realm, from: Land) {
     receivingPortOpen(s, r)
   );
 }
+const foundingPrice = { wood: 18, food: 24, stone: 6 } as const;
+const landingPriorityWindow = 600;
+const landingPriorityCap = 900;
+const reconnaissanceLifetime = 7200;
+
+const recognitionEnd = (p: NonNullable<Realm["landingPriority"]>) =>
+  p.recognizedAt + reconnaissanceLifetime;
+const landingDeadline = (p: NonNullable<Realm["landingPriority"]>) =>
+  p.until ?? p.cap ?? recognitionEnd(p);
+
+export function sanitizeLandingPriority(r: Realm) {
+  const p = r.landingPriority;
+  if (p === undefined || p === null) return;
+  const land = r.lands[p.land];
+  if (
+    !Number.isSafeInteger(p.land) ||
+    !Number.isSafeInteger(p.recognizedAt) ||
+    p.recognizedAt < 0 ||
+    p.recognizedAt > r.time ||
+    recognitionEnd(p) <= r.time ||
+    p.land <= 1 ||
+    !land?.known ||
+    land.owner !== -1 ||
+    (p.cap !== undefined &&
+      (!Number.isSafeInteger(p.cap) ||
+        p.cap <= r.time ||
+        p.cap > r.time + landingPriorityCap ||
+        p.cap > recognitionEnd(p))) ||
+    (p.until !== undefined &&
+      (!Number.isSafeInteger(p.until) ||
+        p.cap === undefined ||
+        p.until > p.cap ||
+        p.until <= r.time ||
+        p.until > r.time + landingPriorityWindow))
+  )
+    r.landingPriority = null;
+}
+
+function navalBusy(r: Realm, id: number) {
+  return r.ships.some((f) => f.to === id && f.mission !== "trade");
+}
+
+function foundingBlock(s: State, busy: boolean) {
+  return busy
+    ? "Navire en route"
+    : s.level < 4
+      ? "Village niveau 4"
+      : s.people.length < 12
+        ? "12 habitants requis"
+        : "";
+}
+
+function canPayFounding(s: State, r: Realm, id: number) {
+  return (
+    !foundingBlock(s, navalBusy(r, id)) &&
+    s.wood >= foundingPrice.wood &&
+    s.food >= foundingPrice.food &&
+    s.stone >= foundingPrice.stone
+  );
+}
+
+function advanceLandingPriority(s: State, r: Realm) {
+  sanitizeLandingPriority(r);
+  const p = r.landingPriority;
+  if (!p || s.level < 4) return;
+  p.cap ??= Math.min(r.time + landingPriorityCap, recognitionEnd(p));
+  if (p.until === undefined && canPayFounding(s, r, p.land))
+    p.until = Math.min(p.cap, r.time + landingPriorityWindow);
+}
+
+export function firstLandingPriorityCountdown(s: State) {
+  const r = s.realm;
+  const p = r?.landingPriority;
+  if (!r || !p) return;
+  const land = r.lands[p.land];
+  const date = landingDeadline(p);
+  if (!land?.known || land.owner !== -1 || p.cap === undefined || date <= r.time)
+    return;
+  return { land, ticks: date - r.time, payable: canPayFounding(s, r, p.land) };
+}
+
+export function firstLandingPriorityText(s: State, id: number) {
+  const r = s.realm;
+  const p = r?.landingPriority;
+  const land = r?.lands[id];
+  if (!r || p?.land !== id || !land?.known || land.owner !== -1) return;
+  const date = landingDeadline(p);
+  if (date <= r.time) return;
+  const left = Math.ceil((date - r.time) / 10);
+  const duration = left > 60
+    ? Math.floor(left / 60) + " min" + (left % 60 ? " " + (left % 60) + " s" : "")
+    : left + " s";
+  if (p.cap === undefined)
+    return "Priorité de fondation au niveau 4 · expire dans " + duration + ".";
+  return p.until === undefined
+    ? "Prépare ta fondation · priorité " + duration + " maximum."
+    : "Priorité de fondation · " + duration + ".";
+}
+
 const reliefFood = 16;
 const defensiveReinforce = 18;
 const shieldDuration = 600;
@@ -343,6 +448,14 @@ function updateFoodShortage(r: Realm, l: Land) {
 }
 export const hostile = (f: Fleet) =>
   f.mission === "raid" || f.mission === "attack";
+/** Align a pact's warning with the exact fleets the ceasefire will remove. */
+export function pactCancelsFleet(r: Realm, f: Fleet, rival: number) {
+  return (
+    hostile(f) &&
+    ((f.god === rival && r.lands[f.to].owner === 0) ||
+      (f.god === 0 && r.lands[f.to].owner === rival))
+  );
+}
 export function warning(r: Realm) {
   return r.ships.find((f) => f.mission === "raid" && r.lands[f.to].owner === 0);
 }
@@ -415,7 +528,7 @@ export function colonyDefenseAdvice(
   r: Realm,
   f: Fleet,
   actions: readonly Order[],
-): { action?: "build" | "defend" | "shield"; text: string } | undefined {
+): { action?: "build" | "defend" | "grace" | "shield"; text: string } | undefined {
   if (
     !l.id ||
     !l.known ||
@@ -444,6 +557,11 @@ export function colonyDefenseAdvice(
       action: "defend",
       text: "À forces actuelles, les Renforts suffisent.",
     };
+  if (
+    available("grace") &&
+    resistance(l, r, { ...f, intervention: "grace" }).repelled
+  )
+    return { action: "grace", text: "À forces actuelles, Grâce suffit." };
   if (
     available("shield") &&
     resistance({ ...l, shield: r.time + shieldDuration }, r, f)
@@ -480,6 +598,28 @@ export function diplomaticTruceAdvice(
   const action = orders(s, 0).find((o) => o.id === "peace" && !o.reason);
   if (action) return { port: r.lands[danger.to], action };
 }
+const assaultTargetPenalty = 30;
+const assaultElsewherePenalty = 5;
+
+export function offensiveOrderWarning(r: Realm, target: Land) {
+  const localLoss = Math.min(assaultTargetPenalty, Math.max(0, target.faith));
+  const otherLoss = r.lands.some(
+    (land) => land.known && land.owner > 0 && land !== target && land.faith > 0,
+  );
+  const mayHaveUnknownLoss = r.lands.some((land) => !land.known);
+  const local = localLoss ? "−" + localLoss + " ici" : "";
+  const elsewhere = otherLoss || mayHaveUnknownLoss
+    ? "jusqu’à −" + assaultElsewherePenalty + " ailleurs"
+    : "";
+  const influence = [local, elsewhere].filter(Boolean).join(" et ");
+  return [
+    "Départ : " + (r.war ? "guerre déjà ouverte" : "guerre ouverte") +
+      (influence ? ", influence " + influence : ", aucune influence à perdre") + ".",
+    "Victoire : les rivaux se fortifient.",
+    "Rappel avant l’arrivée : moitié bois/vivres ; n’annule ni la guerre ni la perte d’influence.",
+  ].join("\n");
+}
+
 export function risk(s: State, l: Land, r: Realm) {
   const diff = might(s) - defense(l, r);
   return diff <= 0
@@ -672,12 +812,15 @@ function route(r: Realm, s: State, l: Land): TradeReceipt {
   return { from: l.id, name: l.name, food, wood, stone, glory, gold };
 }
 type ObserveBattleOutcome = (entry: string) => void;
+export type ExplorationDiscovery = Readonly<{ id: number; entry: string }>;
+type ObserveExploration = (discovery: ExplorationDiscovery) => void;
 function settle(
   s: State,
   r: Realm,
   f: Fleet,
   onTrade?: ObserveTrade,
   onBattle?: ObserveBattleOutcome,
+  onExploration?: ObserveExploration,
 ) {
   const l = r.lands[f.to],
     name = l.name;
@@ -703,8 +846,24 @@ function settle(
     return;
   }
   if (f.mission === "explore") {
+    if (l.known) return;
+    if (
+      f.god === 0 &&
+      s.level <= 4 &&
+      r.landingPriority === undefined &&
+      l.id > 1 &&
+      l.owner === -1 &&
+      !r.lands.some((port) => port.id && port.owner === 0) &&
+      !r.ships.some(
+        (boat) =>
+          boat.mission === "colonize" && (boat.god === 0 || boat.to === l.id),
+      )
+    )
+      r.landingPriority = { land: l.id, recognizedAt: r.time };
     l.known = true;
-    news(r, name + " découverte · " + biomes[l.kind]);
+    const entry = name + " découverte · " + biomes[l.kind];
+    news(r, entry);
+    if (f.god === 0) onExploration?.({ id: l.id, entry });
     return;
   }
   if (f.mission === "trade") {
@@ -834,7 +993,11 @@ function rivalTurn(s: State, r: Realm) {
         : rivals[Math.floor(random(r) * rivals.length)],
     god = origin.owner;
   const free = r.lands.filter(
-    (l) => l.owner < 0 && l.id !== 1 && !r.ships.some((f) => f.to === l.id),
+    (l) =>
+      l.owner < 0 &&
+      l.id !== 1 &&
+      r.landingPriority?.land !== l.id &&
+      !r.ships.some((f) => f.to === l.id),
   );
   if (free.length && (god === 2 || random(r) < 0.25)) {
     sail(r, origin.id, free[0].id, "colonize");
@@ -887,6 +1050,7 @@ export function advance(
   s: State,
   onTrade?: ObserveTrade,
   onBattle?: ObserveBattleOutcome,
+  onExploration?: ObserveExploration,
 ) {
   const r = s.realm;
   if (!r) return;
@@ -900,8 +1064,9 @@ export function advance(
           turnSupport(r, f);
       }
     for (const f of r.ships)
-      if (r.time >= f.end) settle(s, r, f, onTrade, onBattle);
+      if (r.time >= f.end) settle(s, r, f, onTrade, onBattle, onExploration);
     r.ships = r.ships.filter((f) => r.time < f.end);
+    advanceLandingPriority(s, r);
     progress(s, r);
     if (r.time >= r.next) rivalTurn(s, r);
   }
@@ -983,7 +1148,7 @@ export function orders(s: State, id: number) {
     l = r.lands[id],
     items: Order[] = [];
   const target = r.ships.find((f) => f.to === id && hostile(f));
-  const busy = r.ships.some((f) => f.to === id && f.mission !== "trade");
+  const busy = navalBusy(r, id);
   const own = l.owner === 0,
     friend = allied(r, l);
   const costNames = {
@@ -1078,18 +1243,13 @@ export function orders(s: State, id: number) {
     add(
       "settle",
       "Fonder une colonie",
-      { wood: 18, food: 24, stone: 6 },
+      foundingPrice,
       () => {
         sail(r, 0, id, "colonize");
         r.ships.at(-1)!.founders = s.people.splice(-5);
+        r.landingPriority = null;
       },
-      busy
-        ? "Navire en route"
-        : s.level < 4
-          ? "Village niveau 4"
-          : s.people.length < 12
-            ? "12 habitants requis"
-            : "",
+      foundingBlock(s, busy),
     );
     return items;
   }
@@ -1263,14 +1423,7 @@ export function orders(s: State, id: number) {
           () => {
             r.pacts.push(l.owner);
             r.pressure = Math.max(0, (r.pressure ?? 0) - 1);
-            r.ships = r.ships.filter(
-              (f) =>
-                !hostile(f) ||
-                !(
-                  (f.god === l.owner && r.lands[f.to].owner === 0) ||
-                  (f.god === 0 && r.lands[f.to].owner === l.owner)
-                ),
-            );
+            r.ships = r.ships.filter((f) => !pactCancelsFleet(r, f, l.owner));
           },
           s.level < 5
             ? "Village niveau 5"
@@ -1305,10 +1458,10 @@ export function orders(s: State, id: number) {
           r.war = true;
           r.next = Math.min(r.next, r.time + 300);
           sail(r, 0, id, "attack", might(s));
-          l.faith = Math.max(0, l.faith - 30);
+          l.faith = Math.max(0, l.faith - assaultTargetPenalty);
           for (const other of r.lands)
             if (other.owner > 0 && other !== l)
-              other.faith = Math.max(0, other.faith - 5);
+              other.faith = Math.max(0, other.faith - assaultElsewherePenalty);
         },
         s.level < 5
           ? "Village niveau 5"
@@ -1386,7 +1539,7 @@ export function orders(s: State, id: number) {
   if (!id) {
     miracle(
       "tide",
-      "Marées · navires accélérés",
+      "Marées · accélère tes prochains départs",
       6,
       35,
       () => (r.tide = r.time + 900),

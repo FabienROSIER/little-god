@@ -3,6 +3,7 @@ import {
   playerCrossing,
   publicRealmEntry,
   verdictTick,
+  discoveryAnnouncement,
   voyageSeconds,
 } from "./voyage-guide";
 import { tradeReadout } from "./trade-readout";
@@ -14,8 +15,11 @@ import {
   colonyDefenseAdvice,
   defense,
   diplomaticTruceAdvice,
+  firstLandingPriorityCountdown,
+  firstLandingPriorityText,
   risk,
   resistance,
+  offensiveOrderWarning,
   might,
   flags,
   gods,
@@ -23,6 +27,7 @@ import {
   order,
   orders,
   offersWelcomeCargo,
+  pactCancelsFleet,
   WELCOME_LOAD_LABEL,
   ranks,
   realm,
@@ -31,6 +36,8 @@ import {
   warning,
   type Order,
   type Realm,
+  type TradeReceipt,
+  type ExplorationDiscovery,
 } from "./realm";
 import { chart } from "./seascape";
 import type { view } from "./view";
@@ -97,6 +104,7 @@ export function navigation(
     zoom = false,
     tab = "land",
     last = "",
+    lastPanelView = "",
     alertTime = 0,
     shown = -1,
     lastCombatCheck = s.realm?.time ?? -1;
@@ -122,7 +130,36 @@ export function navigation(
       "La Foi n’est pas une réserve. Elle mesure l’adhésion des îles.",
     ].join("\n"));
   };
+  let recentTrade:
+    | { from: number; time: number; atCapital: string; atOrigin: string }
+    | undefined;
+  function receiveTrade(receipt: TradeReceipt) {
+    if (!s.realm?.lands[receipt.from]?.known) return;
+    const amounts = [
+      receipt.food && `+${receipt.food} vivres`,
+      receipt.wood && `+${receipt.wood} bois`,
+      receipt.stone && `+${receipt.stone} pierres`,
+      receipt.gold && `+${receipt.gold} or`,
+      receipt.glory && `+${receipt.glory} ferveur`,
+    ].filter(Boolean);
+    const safeText = (name: string) =>
+      name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const gain = amounts.join(" · ");
+    recentTrade = {
+      from: receipt.from,
+      time: s.realm.time,
+      atCapital: "Caisse reçue · " + safeText(receipt.name) + " : " + gain,
+      atOrigin: "Caisse livrée à " + safeText(s.realm.lands[0].name) + " : " + gain,
+    };
+  }
   let verdict: { entry: string; until?: number } | undefined;
+  let dispatchOrder: { key: string; island: number } | undefined;
+  let discovery:
+    | { event: ExplorationDiscovery; until: number; announced: boolean }
+    | undefined;
+  function receiveDiscovery(event: ExplorationDiscovery) {
+    discovery = { event, until: performance.now() + 3200, announced: false };
+  }
   function receiveBattleOutcome(entry: string) {
     verdict = { entry };
   }
@@ -155,6 +192,7 @@ export function navigation(
       return;
     }
     const r = realm(s);
+    recentTrade = undefined;
     lastCombatCheck = r.time;
     r.lands[0].pop = s.people.length;
     map ??= chart(game.renderer, s, game.shadows);
@@ -169,7 +207,7 @@ export function navigation(
     const r = s.realm;
     const battle =
       r && (warning(r) ?? r.ships.find((f) => activeOffensive(f, r.time)));
-    open(battle?.to ?? 0);
+    open(battle?.to ?? firstLandingPriorityCountdown(s)?.land.id ?? 0);
   };
   const waters = $("waters");
   let drag = 0,
@@ -209,6 +247,8 @@ export function navigation(
   };
   $("isle").onclick = () => {
     verdict = undefined;
+    discovery = undefined;
+    $("discovery-status").textContent = "";
     atlas.hidden = true;
     $("main").hidden = false;
     controls.restore();
@@ -254,6 +294,7 @@ export function navigation(
       )
         panel.scrollTop = 0;
       alertTime = performance.now() + 2400;
+      dispatchOrder = { key, island };
       if (key === "attack" && launched) {
         // A far reinforcement can already be too late upon landing at ×4.
         controls.slow();
@@ -271,14 +312,32 @@ export function navigation(
       save(s);
       update();
     };
-    if (["break", "attack", "settle"].includes(key)) {
+    const cancelledOffensive =
+      key === "pact" &&
+      r.ships.find((f) => f.god === 0 && pactCancelsFleet(r, f, r.lands[island].owner));
+    if (cancelledOffensive || ["break", "attack", "settle"].includes(key)) {
       const support =
         key === "attack"
           ? orders(s, island)
               .find((action) => action.id === key)
               ?.supportPreview?.()
           : undefined;
+      const endsSupport =
+        key === "break" &&
+        r.ships.some(
+          (fleet) =>
+            fleet.god === 0 &&
+            fleet.mission === "attack" &&
+            resistance(r.lands[fleet.to], r, fleet).support.some(
+              (boat) => boat.god === r.lands[island].owner,
+            ),
+        );
       const descriptions: Record<string, string> = {
+        pact: cancelledOffensive
+          ? "Cette alliance annule ton offensive sur " +
+            r.lands[cancelledOffensive.to].name +
+            ", sans remboursement des ressources engagées."
+          : "",
         settle:
           "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
         attack:
@@ -289,7 +348,7 @@ export function navigation(
           defense(r.lands[island], r) +
           ". À égalité, la défense gagne." +
           (support
-            ? "\n\nAppui à demander après le départ : " +
+            ? "\nAppui après départ : " +
               support.name +
               " · " +
               seconds(support.travel) +
@@ -301,10 +360,12 @@ export function navigation(
               support.food +
               " vivres locaux."
             : "") +
-          (support ? "\n" : " ") +
-          "Conquérir fortifie les rivaux et accélère leurs ripostes. Rappeler la flotte avant l’arrivée rend la moitié du bois et des vivres.",
+          "\n" + offensiveOrderWarning(r, r.lands[island]),
         break:
-          "La rupture annule les routes avec cet allié et efface ton influence chez lui.",
+          "La rupture annule les routes avec cet allié et efface ton influence chez lui." +
+          (endsSupport
+            ? " Ses renforts feront demi-tour et leur appui ne comptera plus dans l’offensive."
+            : ""),
       };
       controls.modal(r.lands[island].name, descriptions[key], [
         [
@@ -389,23 +450,39 @@ export function navigation(
     const remaining = assault ? seconds(verdictTick(assault) - at) : "";
     const destination = assault ? r!.lands[assault.to].name : "";
     const combatControl = "⚔ " + destination + " · " + remaining;
+    const priority = firstLandingPriorityCountdown(s);
+    const priorityTime = seconds(priority?.ticks ?? 0);
     port.textContent = danger
       ? "⚠ " + seconds(danger.end - at)
       : combat
         ? combatControl
-        : "⚓ Archipel";
-    port.dataset.compact = combat ? combatControl : s.level < 3 ? "⚓ 3" : "⚓";
+        : priority
+          ? "⚓ Port · " + priorityTime
+          : "⚓ Archipel";
+    port.dataset.compact = combat
+      ? combatControl
+      : priority
+        ? "⚓" + priorityTime.replace(" ", "")
+        : s.level < 3
+          ? "⚓ 3"
+          : "⚓";
     port.setAttribute(
       "aria-label",
       danger
         ? "Archipel · attaque en cours"
         : combat
           ? "Archipel · Combat à " + destination + " · " + remaining
-          : s.level < 3
-            ? "Archipel · disponible au niveau 3"
-            : "Archipel",
+          : priority
+            ? "Archipel · Priorité de fondation à " +
+              priority.land.name +
+              " · " +
+              priorityTime
+            : s.level < 3
+              ? "Archipel · disponible au niveau 3"
+              : "Archipel",
     );
     port.classList.toggle("danger", !!danger);
+    port.toggleAttribute("data-foundation-ready", !!priority?.payable && !danger && !combat);
     if (combat) {
       port.dataset.combat = remaining;
       port.dataset.combatAt = destination;
@@ -446,6 +523,16 @@ export function navigation(
       verdict.until ??= now + 4000;
       if (now >= verdict.until) verdict = undefined;
     }
+    if (discovery && now >= discovery.until) discovery = undefined;
+    const discoveryEntry = discovery && discoveryAnnouncement(
+      discovery.event,
+      Boolean(danger || verdict),
+      now < alertTime ? dispatchOrder : undefined,
+    );
+    if (discoveryEntry && discovery && !discovery.announced) {
+      $("discovery-status").textContent = discoveryEntry;
+      discovery.announced = true;
+    }
     $("dispatch").textContent = danger
       ? "⚠ " +
         gods[danger.god] +
@@ -454,6 +541,7 @@ export function navigation(
         " · " +
         seconds(danger.end - r.time)
       : (verdict?.entry ??
+        discoveryEntry ??
         (now < alertTime
           ? $("notice").textContent
           : publicRealmEntry(r, r.history[0])));
@@ -499,13 +587,15 @@ export function navigation(
       const title = (signal?.icon ?? "") + (a.known ? a.name : "?");
       if (tag.textContent !== title) tag.textContent = title;
       const voyage = voyages.find((f) => f.to === a.id);
+      const returning =
+        voyage?.mission === "support" && voyage.detachment?.returning;
       const landed = assault?.to === a.id;
       const seaTime = voyage ? voyageSeconds(voyage, r.time) + " s" : "";
       const phase = landed
         ? "Combat · " +
           (voyage?.mission === "support" ? "Appui " + seaTime : remaining)
         : seaTime
-          ? "En mer · " + seaTime
+          ? (returning ? "Retour · " : "En mer · ") + seaTime
           : "";
       tag.toggleAttribute("data-combat", landed);
       if (phase) {
@@ -514,8 +604,10 @@ export function navigation(
       const name = voyage
         ? (voyage === welcome
             ? "Caisse de bienvenue"
-            : fleetNames[voyage.mission]) +
-          " en mer vers " +
+            : returning
+              ? "Retour des renforts"
+              : fleetNames[voyage.mission]) +
+          (returning ? " vers " : " en mer vers ") +
           (a.known ? a.name : "la brume " + a.id) +
           " · " +
           voyageSeconds(voyage, r.time) +
@@ -717,9 +809,17 @@ export function navigation(
                 : owner + " · " + biomes[l.kind]) +
             "</p>";
         }
+        const receipt =
+          recentTrade &&
+          !battle &&
+          (!l.id || l.id === recentTrade.from) &&
+          r.time - recentTrade.time <= 160
+            ? '<p class="income">' + (l.id ? recentTrade.atOrigin : recentTrade.atCapital) + "</p>"
+            : "";
         if (l.id && !battle) {
           const commerce = tradeReadout(r, l.id);
           if (commerce) html += "<p>" + commerce + "</p>";
+          html += receipt;
         }
         if (l.owner >= 0)
           html +=
@@ -805,7 +905,7 @@ export function navigation(
             (r.tide > r.time
               ? "<br>Marées · " + seconds(r.tide - r.time)
               : "") +
-            "</p>";
+            "</p>" + receipt;
         }
       } else
         html +=
@@ -931,7 +1031,15 @@ export function navigation(
           } else html += forceLine;
         }
       }
-      html = heading + colonyBrief + html;
+      const priorityNote = !battle && firstLandingPriorityText(s, l.id);
+      const priorityBadge = !zoom && priorityNote && priority?.land.id === l.id;
+      const landHeading = priorityBadge
+        ? '<div class="foundation-heading">' +
+          heading +
+          '<span title="' + priorityNote + '">Priorité · ' + priorityTime + "</span></div>"
+        : heading;
+      const visit =
+        !zoom && !battle && l.known && l.id > 0 && l.owner >= 0 && l.pop > 0;
       const zoomButton = l.known
         ? '<button data-action="zoom">' +
           (battle
@@ -940,15 +1048,41 @@ export function navigation(
               : "Observer"
             : zoom
               ? "‹ Carte de l’archipel"
-              : "Vue rapprochée") +
+              : visit
+                ? "Visiter l’île"
+                : "Vue rapprochée") +
           "</button>"
         : "";
+      html =
+        (visit
+          ? '<div class="visit-heading">' + heading + zoomButton + "</div>"
+          : landHeading) +
+        colonyBrief +
+        html;
       // Keep the paid founding choice above observation on short touch panels.
       const settle = !battle && !zoom
         ? actions.find((a) => a.id === "settle" && !a.reason)
         : undefined;
       if (settle) html += orderButton(settle);
-      if (!zoom) html = battle ? zoomButton + html : html + zoomButton;
+      if (priorityNote && !priorityBadge)
+        html += '<p class="income">' + priorityNote + "</p>";
+      if (
+        !battle &&
+        !zoom &&
+        s.level === 3 &&
+        l.id &&
+        l.known &&
+        l.owner > 0 &&
+        r.landingPriority === undefined &&
+        r.lands.filter((port) => port.known).length > 4 &&
+        !voyages.some((f) => f.mission === "explore") &&
+        explorationTarget()
+      ) {
+        // Invite another chart choice, without exposing its owner or launching it.
+        html += '<button data-action="suggest-exploration">Reconnaître une autre terre</button>';
+      }
+      if (!zoom && !visit)
+        html = battle ? zoomButton + html : html + zoomButton;
       if (!battle && l.known && l.owner >= 0 && zoom)
         html += '<button data-action="census">Voir les habitants</button>';
       if (battle) {
@@ -991,6 +1125,14 @@ export function navigation(
       if (zoom && !hasSupport) html = zoomButton + html;
     }
     if (html !== last) {
+      const panelView = selected + ":" + tab + ":" + zoom;
+      const focused = document.activeElement;
+      const action =
+        panelView === lastPanelView &&
+        focused instanceof HTMLButtonElement &&
+        panel.contains(focused)
+          ? focused.dataset.action
+          : undefined;
       const top =
         panel.querySelector(".safe,.danger") &&
         !html.includes('class="safe"') &&
@@ -1023,6 +1165,17 @@ export function navigation(
       while (panel.children.length > nodes.length)
         panel.lastElementChild!.remove();
       panel.scrollTop = top;
+      // A voyage or shortage can move an unchanged action while time is running.
+      // Never pass keyboard focus to a command on a different island or view.
+      if (action && document.activeElement === document.body) {
+        const same = Array.from(
+          panel.querySelectorAll<HTMLButtonElement>("button[data-action]:enabled"),
+        ).find((button) => button.dataset.action === action);
+        same?.focus({ preventScroll: true });
+        if (same?.matches(":focus-visible"))
+          same.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      lastPanelView = panelView;
       last = html;
     }
   }
@@ -1038,5 +1191,5 @@ export function navigation(
         b.style.top = y + "px";
       }
   }
-  return { active, render, update, receiveBattleOutcome };
+  return { active, render, update, receiveBattleOutcome, receiveTrade, receiveDiscovery };
 }

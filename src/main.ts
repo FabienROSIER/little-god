@@ -31,6 +31,7 @@ import { dist, height, type Point } from "./world";
 import { view } from "./view";
 import { sound, tone } from "./audio";
 import { load, save } from "./save";
+import { announceDawnIssue } from "./dawn";
 import { loadPreferences, savePreferences } from "./preferences";
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 const dialog = document.querySelector("dialog")!;
@@ -290,6 +291,16 @@ function measure(now: number) {
   frames = 0;
 }
 function settings() {
+  function setting(label: () => string, change: () => void): ModalAction {
+    return [
+      label(),
+      function (this: HTMLButtonElement) {
+        change();
+        // Keep the focused control and the player's place in the scrolled menu.
+        this.textContent = label();
+      },
+    ];
+  }
   modal(
     "Réglages",
     "Glissez pour tourner · Pincez pour zoomer\nDeux doigts ou clic droit pour déplacer\n⊕ Vue du village · ⌖ Vue de l’île\nEn observation, touchez l’île pour revenir.",
@@ -304,34 +315,31 @@ function settings() {
           dialog.close();
         },
       ],
-      [
-        "Son · " + (preferences.audio ? "Actif" : "Coupé"),
+      setting(
+        () => "Son · " + (preferences.audio ? "Actif" : "Coupé"),
         () => {
           preferences.audio = !preferences.audio;
           savePreferences(preferences);
           sound(preferences.audio);
-          settings();
         },
-      ],
-      [
-        "Qualité · " + ["Auto", "Éco", "Haute"][preferences.quality],
+      ),
+      setting(
+        () => "Qualité · " + ["Auto", "Éco", "Haute"][preferences.quality],
         () => {
           preferences.quality =
             preferences.quality === 0 ? 1 : preferences.quality === 1 ? 2 : 0;
           savePreferences(preferences);
           game.quality(preferences.quality);
-          settings();
         },
-      ],
-      [
-        "Compteur de fluidité · " + (fps.hidden ? "Masqué" : "Visible"),
+      ),
+      setting(
+        () => "Compteur de fluidité · " + (fps.hidden ? "Masqué" : "Visible"),
         () => {
           fps.hidden = !fps.hidden;
           fps.textContent = "Mesure…";
           sampleStart = 0;
-          settings();
         },
-      ],
+      ),
       ...(document.fullscreenEnabled
         ? [
             [
@@ -385,8 +393,9 @@ el("#journal").onclick = () => {
     actions.push([
       "Utiliser une Aube (" + dawns + ")",
       () => {
-        dialog.close();
-        trials.applyDawn();
+        const issue = trials.applyDawn();
+        if (issue) announceDawnIssue(el("dialog article"), issue);
+        else dialog.close();
       },
     ]);
   if (relief) actions.push(winterAction());
@@ -584,11 +593,11 @@ const paths = [
   "M2 13L16 2L14 7L23 2L18 10L22 9L13 21M15 16A6 6 0 1 1 3 16A6 6 0 1 1 15 16M6 15L8 13",
   "M2 8H14A3 3 0 1 0 11 5M3 12H20A2 2 0 1 0 18 10M5 16H14A3 3 0 1 1 11 19",
 ];
-const trials = arena(s, game, paths, () => {
+const trials = arena(s, game, paths, (alreadySaved) => {
   power = -1;
   focus = undefined;
   until = 0;
-  persist();
+  if (!alreadySaved) persist();
   hud();
 });
 const guide = [
@@ -1070,12 +1079,12 @@ function hud() {
       : undefined;
   const showingMessage = performance.now() < until;
   const firstPortHint =
-    s.people.length &&
-    s.level >= 3 &&
-    !s.realm &&
-    wish?.i !== 0 &&
-    wish?.i !== 2
-      ? "Port ouvert · Voir l’archipel ›"
+    s.people.length && wish?.i !== 0 && wish?.i !== 2
+      ? !s.realm && s.level >= 3
+        ? "Port ouvert · Voir l’archipel ›"
+        : el("#archipel").hasAttribute("data-foundation-ready")
+          ? "Fondation possible · Port ›"
+          : undefined
       : undefined;
   hint.toggleAttribute("data-first-port", !!firstPortHint);
   const gap = constructionGap();
@@ -1212,13 +1221,22 @@ function frame(now: number) {
     const entries = s.log[0],
       population = s.people.length;
     const atSea = atlas.active(),
-      onTrade = !atSea && !el("main").hidden ? game.fx.receiveTrade : undefined;
+      onTrade = atSea
+        ? atlas.receiveTrade
+        : !el("main").hidden
+          ? game.fx.receiveTrade
+          : undefined;
     let villageReturned = false;
     acc += dt * speed;
     while (acc >= 0.1) {
       tick(s, atSea ? undefined : burst);
       const arrived = settleVillageReturn(s);
-      advance(s, onTrade, atSea ? atlas.receiveBattleOutcome : undefined);
+      advance(
+        s,
+        onTrade,
+        atSea ? atlas.receiveBattleOutcome : undefined,
+        atSea ? atlas.receiveDiscovery : undefined,
+      );
       if (arrived) {
         villageReturned = true;
         say("Quatre arrivants au village");
