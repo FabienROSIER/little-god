@@ -125,6 +125,7 @@ export type Realm = {
   lands: Land[];
   ships: Fleet[];
   pacts: number[];
+  firstFoundationSent?: boolean;
   landingPriority?: {
     land: number;
     recognizedAt: number;
@@ -303,6 +304,7 @@ export function generate(seed: number, legacy = 0): Realm {
     pacts: [],
     victories: [],
     legacy,
+    firstFoundationSent: false,
     energy: gods.map(() => 60),
     cooldown: 0,
   };
@@ -447,6 +449,47 @@ function canPayFounding(s: State, r: Realm, id: number) {
     s.food >= foundingPrice.food &&
     s.stone >= foundingPrice.stone
   );
+}
+
+// A manifest is a preview in this document, not another inventory/save slot.
+// The colonisation boat continues to carry the five original Person objects.
+export type FoundingCrew = Readonly<{
+  plan: "keep" | "send";
+  island: number;
+  crew: readonly Person[];
+  blessed: number;
+}>;
+export function foundingCrews(
+  s: State,
+  id: number,
+): { send: FoundingCrew; keep: FoundingCrew } | undefined {
+  const r = s.realm, l = r?.lands[id];
+  if (!r || !l?.known || !l.id || l.owner !== -1 ||
+      (s.level !== 3 && s.level !== 4) || s.turningPoint ||
+      r.firstFoundationSent || r.victories.length ||
+      // Old saves had no first-departure flag. A consumed/expired reservation
+      // is ambiguous: leave the old manifest alone rather than invent a first.
+      (r.firstFoundationSent === undefined && r.landingPriority === null) ||
+      r.lands.some(port => port.id && port.owner === 0) ||
+      r.ships.some(f => f.god === 0 && f.mission === "colonize") ||
+      !canPayFounding(s,r,id)) return;
+  const blessed = s.people.filter(p => p.bless > 0).length;
+  if (!blessed || blessed === s.people.length) return;
+  const make = (plan: FoundingCrew["plan"]): FoundingCrew => {
+    const indices = s.people.map((p,i) => ({ i, b: Number(p.bless > 0) }))
+      .sort((a,b) => (plan === "send" ? b.b-a.b : a.b-b.b) || b.i-a.i)
+      .slice(0,5).map(entry => entry.i);
+    const crew = s.people.filter((_,i) => indices.includes(i));
+    return { plan, island: id, crew, blessed: crew.filter(p => p.bless > 0).length };
+  };
+  const send = make("send"), keep = make("keep");
+  if (send.blessed !== keep.blessed) return { send, keep };
+}
+
+function manifestStillAvailable(s: State, id: number, picked: FoundingCrew) {
+  const fresh = foundingCrews(s,id)?.[picked.plan];
+  return picked.island === id && !!fresh && fresh.blessed === picked.blessed &&
+    picked.crew.length === 5 && fresh.crew.every((p,i) => p === picked.crew[i]);
 }
 
 function advanceLandingPriority(s: State, r: Realm) {
@@ -1316,7 +1359,7 @@ export type Order = {
   supportPreview?: () => ReturnType<typeof closestOffensiveSupport>;
   execute: () => string;
 };
-export function orders(s: State, id: number) {
+export function orders(s: State, id: number, founders?: FoundingCrew) {
   const r = realm(s),
     l = r.lands[id],
     items: Order[] = [];
@@ -1425,11 +1468,22 @@ export function orders(s: State, id: number) {
       foundingPrice,
       () => {
         sail(r, 0, id, "colonize");
-        r.ships.at(-1)!.founders = s.people.splice(-5);
+        if (founders) {
+          r.ships.at(-1)!.founders = [...founders.crew];
+          s.people = s.people.filter(p => !founders.crew.includes(p));
+        } else r.ships.at(-1)!.founders = s.people.splice(-5);
+        r.firstFoundationSent = true;
         r.landingPriority = null;
       },
       foundingBlock(s, r, busy),
     );
+    if (founders) {
+      const unavailable = "L’équipage ou le départ a changé. Aucun départ.";
+      if (!manifestStillAvailable(s,id,founders)) founding.reason ||= unavailable;
+      const payAndSail = founding.execute;
+      founding.execute = () => founding.reason ||
+        (manifestStillAvailable(s,id,founders) ? payAndSail() : unavailable);
+    }
     if (s.level === 3 && !founding.reason)
       founding.detail = "5 habitants partent. Les routes commerciales s’ouvrent au niveau 4.";
     return items;
@@ -1816,9 +1870,10 @@ export function orders(s: State, id: number) {
   }
   return items;
 }
-export function order(s: State, id: number, key: string) {
+export function order(s: State, id: number, key: string, founders?: FoundingCrew) {
   if (s.level < 3 || !s.realm?.lands[id]) return "Île indisponible";
-  const item = orders(s, id).find((o) => o.id === key);
+  if (founders && key !== "settle") return "Action indisponible";
+  const item = orders(s, id, founders).find((o) => o.id === key);
   return item ? item.execute() : "Action indisponible";
 }
 

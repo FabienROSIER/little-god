@@ -20,6 +20,8 @@ import {
   diplomaticTruceAdvice,
   firstLandingPriorityCountdown,
   firstLandingPriorityText,
+  foundingCrews,
+  type FoundingCrew,
   risk,
   resistance,
   routeOpeningRisk,
@@ -116,7 +118,7 @@ export function navigation(
       title: string,
       text: string,
       actions?: [string, () => void][],
-      opening?: "offensive-confirmation",
+      opening?: "offensive-confirmation" | "founding-crew",
     ) => void;
   },
 ) {
@@ -409,9 +411,9 @@ export function navigation(
   }
   function click(key: string, island = selected) {
     const r = s.realm!;
-    const commit = () => {
+    const commit = (founders?: FoundingCrew) => {
       const previousFleets = r.ships.length;
-      const msg = takeOrder(s, island, key);
+      const msg = takeOrder(s, island, key, founders);
       const launched = r.ships.length > previousFleets;
       $("notice").textContent = msg;
       if (
@@ -476,6 +478,41 @@ export function navigation(
         key === "settle" && s.level === 3
           ? orders(s, island).find((action) => action.id === key)
           : undefined;
+      const reservedShore = r.landingPriority?.land;
+      const forfeitingPriority =
+        key === "settle" &&
+        reservedShore !== undefined &&
+        reservedShore !== island &&
+        firstLandingPriorityText(s, reservedShore)
+          ? "\n\nTu renonces à ta priorité sur " + r.lands[reservedShore].name +
+            ". Un rival pourra s’y établir."
+          : "";
+      const crews = key === "settle" ? foundingCrews(s,island) : undefined;
+      if (crews) {
+        const price = (earlyFoundation ?? orders(s,island).find(a => a.id === key))!.cost;
+        const totalBlessed = s.people.filter(p => p.bless > 0).length;
+        const aboard = (option: FoundingCrew): [string, () => void] => [
+          "Partir · " + option.blessed + (option.blessed > 1 ? " bénis" : " béni") +
+            " à bord\n" + option.crew.map(p => p.name).join(", "),
+          () => {
+            ($("close") as HTMLButtonElement).click();
+            alertTime = 0;
+            selected = island;
+            commit(option);
+          },
+        ];
+        controls.modal(
+          r.lands[island].name,
+          "Qui embarque ? Cinq habitants partent. Coût : " + price + ".\n" +
+            (totalBlessed === 1 ? "Une personne est bénie." : totalBlessed + " personnes sont bénies.") +
+            " À bord, les bénis aideront la colonie ; à terre, ils aideront Auréa." +
+            (s.level === 3 ? "\nLes routes commerciales s’ouvrent au niveau 4." : "") +
+            forfeitingPriority,
+          [aboard(crews.send), aboard(crews.keep)],
+          "founding-crew",
+        );
+        return;
+      }
       const descriptions: Record<string, string> = {
         pact: cancelledOffensive
           ? "Cette alliance annule ton offensive sur " +
@@ -483,10 +520,11 @@ export function navigation(
             ", sans remboursement des ressources engagées."
           : "",
         settle:
-          s.level === 3
+          (s.level === 3
             ? (earlyFoundation ? earlyFoundation.cost + ".\n" : "") +
               "Cinq habitants quittent la capitale. Les routes commerciales s’ouvrent au niveau 4.\n\nGarder les cinq habitants accélère la croissance de la capitale. La colonie aura besoin de vivres."
-            : "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
+            : "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.") +
+          forfeitingPriority,
         sovereignty: charter
           ? charter.cost +
             ". Les renforts sont payés maintenant, sans remboursement si le raid est annulé.\n" +

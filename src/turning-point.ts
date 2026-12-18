@@ -1,4 +1,4 @@
-import { markRealmRehearsal, order, orders } from "./realm.ts";
+import { markRealmRehearsal, order, orders, type FoundingCrew } from "./realm.ts";
 import { canWriteCampaign, decodeCampaignSnapshot } from "./save.ts";
 import type { State } from "./sim.ts";
 
@@ -14,7 +14,7 @@ const fits = (value: string) =>
 
 // The main save contains the public choice and its optional checkpoint in
 // one atomic write. The snapshot is taken before the five people leave.
-export function takeOrder(s: State, island: number, key: string) {
+export function takeOrder(s: State, island: number, key: string, founders?: FoundingCrew) {
   const r = s.realm;
   if (
     !canWriteCampaign() ||
@@ -25,9 +25,9 @@ export function takeOrder(s: State, island: number, key: string) {
     r.lands.some((port) => port.id && port.owner === 0) ||
     r.ships.some((fleet) => fleet.god === 0 && fleet.mission === "colonize")
   )
-    return order(s, island, key);
-  const action = orders(s, island).find((entry) => entry.id === key);
-  if (!action || action.reason) return order(s, island, key);
+    return order(s, island, key, founders);
+  const action = orders(s, island, founders).find((entry) => entry.id === key);
+  if (!action || action.reason) return order(s, island, key, founders);
   const snapshot = JSON.stringify(s);
   const result = action.execute();
   const fleet = r.ships.at(-1);
