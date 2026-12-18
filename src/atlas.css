@@ -300,6 +300,10 @@ main #archipel.danger {
     vertical-align: middle;
     padding: 6px 4px;
   }
+  #info button[data-action="settle"]:first-of-type {
+    width: 100%;
+    margin-inline: 0;
+  }
   #bar,
   #balance,
   #waters,
@@ -391,10 +395,16 @@ main #archipel.danger {
 #atlas #balance {
   display: flex;
   gap: clamp(5px, 1.3vw, 16px);
+  min-height: 28px;
   justify-content: center;
   align-items: center;
   font-size: clamp(11px, 1.6vw, 14px);
-  padding: 4px 10px;
+  padding: 3px 8px;
+  border-color: #e3c88a59;
+}
+#balance .balance-key {
+  color: #ffdd85;
+  font-weight: 700;
 }
 #balance i {
   font-style: normal;
@@ -448,10 +458,18 @@ main #archipel.danger {
 #info.combat p {
   margin: 4px 0;
 }
-#info h3.appui-heading {
-  margin: 0 0 4px;
+#info .appui-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
 }
-#info h3.appui-only + button[data-action^="reinforce-"] {
+#info .appui-header h3 {
+  margin: 0;
+}
+#info .appui-only + button[data-action^="reinforce-"] {
   width: 100%;
   margin-inline: 0;
 }

@@ -43,7 +43,9 @@ export function boardingFigure(
   } else {
     put("pole", color, x, y + 0.08, z, 0.21, 0.2, 0.2);
     put("ball", 0xffbe86, x, y + 0.26, z, 0.21);
-    put("ball", 0x532c24, x, y + 0.32, z, 0.23, 0.14, 0.23);
-    put("box", color, x, y + 0.315, z, 0.23, 0.04, 0.235);
+    // Wide woven coifs identify the locals behind the line of tall shields.
+    // Reuse the pole mesh for two facets, without increasing the batch count.
+    put("pole", color, x, y + 0.319, z + 0.023, 0.298, 0.039, 0.286);
+    put("pole", 0xb18a52, x, y + 0.365, z, 0.162, 0.093, 0.166);
   }
 }

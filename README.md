@@ -16,20 +16,20 @@ Les six maisons se répartissent en deux quartiers séparés par une prairie. Le
 
 ## L’archipel
 
-- **Niveau 3** — Le port apparaît. Touchez **Archipel** pour lancer la simulation maritime et révéler neuf îles, dont cinq sous la brume. La carte et le village partagent le temps, la pause, les ressources et la sauvegarde. La capitale propose une première expédition vers une île inconnue : voir cette île ne dépense aucune ressource. Les anciennes parties gardent leur capitale.
-- **Niveau 4** — Sur une terre inhabitée, confirmez le départ de cinq habitants. Ouvrez ensuite une route pour recevoir de l’or et les produits locaux. Un navire part toutes les 20 secondes simulées. Les colonies consomment des vivres et peuvent se révolter à zéro loyauté. Envoyez du ravitaillement en cas de pénurie.
+- **Niveau 3** — Le port apparaît. Touchez **Archipel** pour lancer la simulation maritime et révéler neuf îles, dont cinq sous la brume. La carte et le village partagent le temps, la pause, les ressources et la sauvegarde. Lire la carte ne dépense rien. **Explorer** envoie un navire (4 bois, 4 vivres) ; l’île n’est révélée qu’à son arrivée. Le bandeau indique le trajet et le temps restant. Les anciennes parties gardent leur capitale.
+- **Niveau 4** — Sur une terre inhabitée, confirmez le départ de cinq habitants. Miel commence avec un champ actif, Opale avec son sanctuaire. Ouvrez une route pour recevoir de l’or et leur spécialité : les caisses de Miel livrent des vivres, celles d’Opale de la ferveur. Un navire part toutes les 20 secondes simulées. Les colonies consomment des vivres et peuvent se révolter à zéro loyauté. Envoyez du ravitaillement en cas de pénurie.
 - **Niveau 5** — Touchez une île rivale. Une offrande augmente votre influence. À 50 %, proposez une alliance. À 100 %, proposez le rattachement de l’île. Une offensive coûte des réserves et réduit votre influence. La force dépend de la population et de la croyance de la capitale. La défense l’emporte à égalité.
 - **Invasion** — L’alerte ramène le jeu à vitesse normale. Touchez-la pour rejoindre l’île menacée. Renforcez sa défense ou activez un bouclier avant la fin du compte à rebours. La capitale peut perdre des réserves et de l’or, une colonie peut changer de camp.
 - **Rangs 6 à 10** — Étendez votre influence par les colonies et les alliances. Les miracles maritimes dépensent de l’énergie et de la ferveur en préservant les 85 points nécessaires aux pouvoirs du village. Leur recharge commune dure dix secondes. Sur la capitale, utilisez les marées, la trêve ou la création d’une dixième île. Les autres miracles dépendent de la cible et de la présence d’une flotte.
-- **Royaume** affiche les cinq voies de victoire. Après une victoire, continuez librement ou confirmez une ascension. Cette dernière remplace la partie et accorde dix pièces d’or supplémentaires au prochain port par ascension cumulée.
+- **Royaume** affiche la progression vers cinq victoires : Territoire, Foi, Diplomatie, Commerce et Divinité. La Foi mesure l’influence sur les habitants du royaume et des autres îles : le stock de ferveur ne compte pas pour cette victoire. Après une victoire, continuez librement ou confirmez une Ascension. Elle remplace la campagne et accorde dix pièces d’or supplémentaires au prochain port par Ascension. Les records des défis restent.
 
 ### Observer et défendre une île
 
-Touchez une île déjà sélectionnée ou **Vue rapprochée**, puis faites glisser le décor pour tourner autour du village. Le terrain, la mer, les personnages et le cycle lumineux utilisent les mêmes composants que la capitale. Les icônes de ressources sont communes aux deux vues. Le panneau défile verticalement.
+Touchez une île déjà sélectionnée ou **Vue rapprochée**, puis faites glisser le décor pour tourner autour du village. Le terrain, la mer, les personnages et le cycle lumineux utilisent les mêmes composants que la capitale. **Réserves** explique les compteurs du village et du royaume ; les réserves propres à une colonie figurent sur sa fiche. Le panneau défile verticalement.
 
 La prévision compare les forces actuelles. La population et les interventions peuvent encore modifier le résultat. Avant le débarquement, **Rappeler la flotte** récupère dix bois et treize vivres. L’or et l’influence engagés restent perdus. Une conquête ajoute une fortification aux rivaux sans pacte. Elle augmente aussi la pression, qui accélère et renforce les prochaines attaques. Une alliance ou deux minutes sans conquête la réduisent d’un cran.
 
-Chaque fortification d’une colonie ajoute dix points de défense. Une route commerciale et deux fortifications permettent des secours automatiques en cas de pénurie sous 75 % de loyauté. Ils coûtent douze pièces d’or et rendent vingt points de loyauté. Un ravitaillement manuel en cours est prioritaire. Les renforts réduisent de dix-huit la force adverse pour le combat en cours. Le bouclier protège pendant une minute et demande deux minutes de recharge à l’échelle du royaume.
+Chaque fortification d’une colonie ajoute dix points de défense. Une route commerciale et deux fortifications permettent des secours automatiques en cas de pénurie sous 75 % de loyauté. Ils coûtent douze pièces d’or et rendent vingt points de loyauté. Un ravitaillement manuel en cours est prioritaire. En défense, les renforts réduisent de dix-huit la force adverse pour le combat en cours. En attaque, demandez un appui à un port disponible après le départ : trois habitants et six vivres sont mobilisés sur place. L’appui ne compte que s’il arrive avant le verdict, et son port est moins défendu jusqu’au retour. Le bouclier protège pendant une minute et demande deux minutes de recharge à l’échelle du royaume.
 
 ### Vivre dans les colonies
 
@@ -47,7 +47,7 @@ Les îles secondaires partagent la logique individuelle de la capitale et altern
 
 ## Prières et conséquences
 
-Le bouton ⊕ rapproche la caméra, puis ⌖ la ramène à la vue d’ensemble. Une auréole signale la sélection. Les prières s’affichent en doré dans les chroniques et indiquent le pouvoir utile. Ouvrez-les pour choisir ce pouvoir puis touchez la zone concernée. Exaucer une prière peut donner 8 points de ferveur et avancer une naissance. Le bonus est limité à une fois toutes les 15 secondes simulées.
+Le bouton ⊕ rapproche la caméra, puis ⌖ la ramène à la vue d’ensemble. Une auréole signale la sélection. Les prières s’affichent en doré dans les chroniques et indiquent le pouvoir utile. Ouvrez-les pour choisir ce pouvoir puis touchez la zone concernée. Exaucer une prière peut donner 8 points de ferveur et avancer une naissance. Pour le bois, les habitants doivent d’abord ramener une récolte des arbres que vous avez fait pousser. Le bonus est limité à une fois toutes les 15 secondes simulées.
 
 Une sécheresse épuise les réserves et interrompt les naissances. La pluie arrête la sécheresse sur toute l’île et éteint les foyers proches du point visé. Les feux laissés sans intervention peuvent détruire des vivres et laisser des ruines. Une météorite sur un bâtiment interrompt la croissance et retarde sa reconstruction. Le vent accélère les porteurs pendant 23 secondes et peut déplacer les flammes.
 
@@ -67,7 +67,13 @@ Tenez 90 secondes, avec un froid qui s’intensifie toutes les 30 secondes. Le b
 
 Le panneau de progression du village propose le Grand Hiver comme épreuve facultative. En cas de feu ou de sécheresse, les Chroniques le signalent aussi, sans remplacer la prière ni le pouvoir de pluie.
 
-Chaque victoire au Grand Hiver ou à la Nuit des failles donne une **Aube**, dans la limite de trois. Utilisez-la depuis les Chroniques ou depuis les défis pour éteindre les feux du village, lever la sécheresse, recharger l’énergie, ravitailler le grenier et bénir les habitants. Les maisons endommagées doivent encore être reconstruites.
+### Le Refuge du col et les Failles en miroir
+
+- **Refuge du col**, depuis le Grand Hiver : tenez 90 secondes tout en livrant 12 bois à deux des trois convois. Le bois livré est celui de l’épreuve, pas celui de votre partie.
+- **Failles en miroir**, depuis Défis : attendez deux failles portant la même lettre, puis contrecarrez-les ensemble. Réunissez six paires sur neuf pour ouvrir le verrou du gardien. Si une faille va expirer, fermer cette seule faille sauve un cœur, mais vous perdez la paire.
+- Les deux variantes ont leur propre record et permettent de rejouer le même tirage.
+
+Une victoire aux défis rapporte une **Aube**, dans la limite de trois. Utilisez-la depuis les Chroniques ou depuis les défis pour éteindre les feux du village, lever la sécheresse, recharger l’énergie, ravitailler le grenier et bénir les habitants. Les maisons endommagées doivent encore être reconstruites.
 
 ## Développement
 
