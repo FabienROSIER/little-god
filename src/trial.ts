@@ -16,6 +16,20 @@ export function canUseVictoryDawn(
   );
 }
 
+// Only used for a defeat before the guardian, never for a score or reward.
+export function nightReplayAdvice(score: number, previousRecord: number) {
+  const target =
+    previousRecord && score <= previousRecord ? previousRecord - score + 1 : 0;
+  const goal = target
+    ? (target === 1 ? "Un point" : target + " pts") +
+      " pour battre ton record. "
+    : "";
+  return (
+    goal +
+    "Enchaîne les bons contres : une série rapporte plus. Ton village est intact."
+  );
+}
+
 export const counters = [0, 6, 4];
 export const threats = ["Brasier", "Brume", "Colosse"];
 export const relics = [
