@@ -25,7 +25,7 @@ Les six maisons se répartissent en deux quartiers séparés par une prairie. Le
 
 ### Observer et défendre une île
 
-Touchez une île déjà sélectionnée ou **Vue rapprochée**, puis faites glisser le décor pour tourner autour du village. Le terrain, la mer, les personnages et le cycle lumineux utilisent les mêmes composants que la capitale. **Réserves** explique les compteurs du village et du royaume ; les réserves propres à une colonie figurent sur sa fiche. Le panneau défile verticalement.
+Hors combat, ouvrez **Visiter l’île** dans la fiche d’une île peuplée, ou **Vue rapprochée** pour observer la capitale ou le terrain. Vous pouvez aussi toucher une seconde fois une île sélectionnée. Faites glisser le décor pour tourner autour du village. Le terrain, la mer, les personnages et le cycle lumineux utilisent les mêmes composants que la capitale. **Réserves** explique les compteurs du village et du royaume ; les réserves propres à une colonie figurent sur sa fiche. Le panneau défile verticalement.
 
 La prévision compare les forces actuelles. La population et les interventions peuvent encore modifier le résultat. Avant le débarquement, **Rappeler la flotte** récupère dix bois et treize vivres. L’or et l’influence engagés restent perdus. Une conquête ajoute une fortification aux rivaux sans pacte. Elle augmente aussi la pression, qui accélère et renforce les prochaines attaques. Une alliance ou deux minutes sans conquête la réduisent d’un cran.
 

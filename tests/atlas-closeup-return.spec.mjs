@@ -7,7 +7,7 @@ for (const [label, width, height] of [
   ["paysage", 667, 375],
 ]) {
   test(
-    "Depuis une colonie, la sortie de la vue rapprochée reste au doigt (" +
+    "Depuis une colonie, visite et retour à la carte restent au doigt (" +
       label +
       ")",
     async ({ browser, baseURL }, testInfo) => {
@@ -36,6 +36,9 @@ for (const [label, width, height] of [
         const info = page.locator("#info");
         const miel = page.locator("#land-1");
         await miel.tap();
+        await expect(info.locator('[data-action="zoom"]')).toHaveText(
+          "Vue rapprochée",
+        );
         await page.getByRole("button", { name: /Fonder une colonie/ }).tap();
         await page
           .getByRole("button", { name: "Confirmer", exact: true })
@@ -61,10 +64,63 @@ for (const [label, width, height] of [
         await miel.tap();
         await expect(info.getByRole("heading", { name: "Miel" })).toBeVisible();
         await expect(info).toContainText("Colonie ·");
-        const zoomIn = info.getByRole("button", { name: "Vue rapprochée" });
-        await zoomIn.tap();
+        const zoomIn = info.locator('[data-action="zoom"]');
+        await expect(zoomIn).toHaveCount(1);
+        const openHit = await zoomIn.evaluate((button) => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          const point = [x + width / 2, y + height / 2];
+          const panel = button.closest("#info");
+          const inside = panel.getBoundingClientRect();
+          return {
+            x: point[0],
+            y: point[1],
+            top: y,
+            bottom: y + height,
+            panelTop: inside.top,
+            panelBottom: inside.bottom,
+            scrollTop: panel.scrollTop,
+            hit:
+              document.elementFromPoint(...point)?.closest("button") === button,
+          };
+        });
+        expect(openHit.scrollTop).toBe(0);
+        const start = testInfo.outputPath("avant-visite-" + label + ".png");
+        await page.screenshot({ path: start });
+        expect(openHit.hit, JSON.stringify(openHit)).toBe(true);
+        expect(openHit.top).toBeGreaterThanOrEqual(openHit.panelTop);
+        expect(openHit.bottom).toBeLessThanOrEqual(openHit.panelBottom);
+        await expect(zoomIn).toHaveText("Visiter l’île");
+        await page.touchscreen.tap(openHit.x, openHit.y);
         await expect(page.locator("#waters")).toHaveClass(/closeup/);
         await expect(miel).not.toBeVisible();
+        const census = info.getByRole("button", { name: "Voir les habitants" });
+        await expect(census).toHaveCount(1);
+        const residentHit = await census.evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          const panel = button.closest("#info");
+          const bounds = panel.getBoundingClientRect();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          return {
+            x,
+            y,
+            atTop: panel.scrollTop === 0,
+            fits: box.top >= bounds.top && box.bottom <= bounds.bottom,
+            hit: document.elementFromPoint(x, y)?.closest("button") === button,
+          };
+        });
+        expect(residentHit).toMatchObject({
+          atTop: true,
+          fits: true,
+          hit: true,
+        });
+        await page.touchscreen.tap(residentHit.x, residentHit.y);
+        await expect(page.getByRole("dialog").getByRole("heading")).toHaveText(
+          /Miel · \d+ habitants/,
+        );
+        await expect(page.getByRole("dialog")).toContainText("Fatigue");
+        await page.locator("#close").tap();
+        await expect(page.getByRole("dialog")).toBeHidden();
         const capture = testInfo.outputPath("vue-rapprochee-" + label + ".png");
         await page.screenshot({ path: capture });
         await testInfo.attach("vue au moment de chercher la carte", {

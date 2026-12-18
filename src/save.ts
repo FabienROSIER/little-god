@@ -1,4 +1,9 @@
-import { colonyRecoveryStock, SUPPORT_CREW, validRealm } from "./realm.ts";
+import {
+  colonyRecoveryStock,
+  sanitizeLandingPriority,
+  SUPPORT_CREW,
+  validRealm,
+} from "./realm.ts";
 import { VILLAGE_RETURN, type State } from "./sim.ts";
 const key = "little-god-v1";
 export function load(): State | null {
@@ -7,6 +12,7 @@ export function load(): State | null {
     if (!s || !validState(s)) return null;
     if (s.realm && !validRealm(s.realm)) delete s.realm;
     if (s.realm) {
+      sanitizeLandingPriority(s.realm);
       for (const l of s.realm.lands) {
         if (
           l.town &&

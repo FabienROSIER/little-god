@@ -872,6 +872,8 @@ export function arena(
           const stored = write(profile);
           const relief = victoryRelief(win, stored);
           const replayHint = refugeReplayHint(w);
+          const returnAction: [string, () => void] = ["Retour à l’île", leave];
+          const continueCampaign = win && stored && !!w.refuge;
           menu(
             w.refuge && !profile.refuge
               ? "RECORD À VALIDER EN GAGNANT"
@@ -903,12 +905,13 @@ export function arena(
               (stored ? "" : " · Stockage indisponible"),
             [
               ...relief,
+              ...(continueCampaign ? [returnAction] : []),
               [
                 w.refuge ? "Rejouer le même refuge" : "Rejouer cet hiver",
                 () => beginWinter(w.seed, w.refuge ? "refuge" : "classic"),
               ],
               ["Autres défis et récompenses", lobby],
-              ["Retour à l’île", leave],
+              ...(continueCampaign ? [] : [returnAction]),
             ],
           );
         }
