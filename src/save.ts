@@ -1,6 +1,7 @@
 import {
   colonyRecoveryStock,
   sanitizeLandingPriority,
+  sanitizeSovereignty,
   SUPPORT_CREW,
   upgradeSavedChart,
   validRealm,
@@ -54,6 +55,7 @@ export function decodeCampaignSnapshot(raw: string | null): State | null {
     if (s.realm) {
       upgradeSavedChart(s.realm, s.seed);
       sanitizeLandingPriority(s.realm);
+      sanitizeSovereignty(s, s.realm);
       for (const l of s.realm.lands) {
         if (
           l.town &&

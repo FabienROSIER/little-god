@@ -155,6 +155,7 @@ export function developTown(seed: number, l: Land) {
     l.loyalty = Math.max(0, l.loyalty - 5);
     return "Un habitant a quitté " + l.name + " par manque de vivres.";
   }
+  let birth: string | undefined;
   if (
     l.pop < Math.min(capacity, limit) &&
     l.loyalty >= 50 &&
@@ -165,26 +166,14 @@ export function developTown(seed: number, l: Land) {
     s.food -= 3;
     populate(s, 1);
     l.pop++;
-    if (l.pop === 10 && !s.sites.some((v) => v.kind === "Champ"))
-      s.sites.push({
-        x: 5,
-        z: 2.6,
-        kind: "Champ",
-        stock: -1,
-        fire: 0,
-        tier: 1,
-        built: 0.06,
-      });
-    if (l.pop === 18 && !s.sites.some((v) => v.kind === "Sanctuaire"))
-      s.sites.push({
-        x: -5,
-        z: 1.8,
-        kind: "Sanctuaire",
-        stock: -1,
-        fire: 0,
-        tier: 1,
-        built: 0.06,
-      });
-    return "Naissance à " + l.name + " · " + s.people.at(-1)!.name;
+    birth = "Naissance à " + l.name + " · " + s.people.at(-1)!.name;
   }
+  // An arriving crew can cross a threshold without a birth, even at capacity.
+  for (const [minimum, kind, x, z] of [
+    [10, "Champ", 5, 2.6],
+    [18, "Sanctuaire", -5, 1.8],
+  ] as const)
+    if (l.pop >= minimum && !s.sites.some((v) => v.kind === kind))
+      s.sites.push({ x, z, kind, stock: -1, fire: 0, tier: 1, built: 0.06 });
+  return birth;
 }

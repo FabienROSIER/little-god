@@ -441,7 +441,18 @@ export function navigation(
       r.ships.find(
         (f) => f.god === 0 && pactCancelsFleet(r, f, r.lands[island].owner),
       );
-    if (cancelledOffensive || ["break", "attack", "settle"].includes(key)) {
+    const charter =
+      key === "sovereignty"
+        ? orders(s, island).find((action) => action.id === key)
+        : undefined;
+    const charterRaid = charter
+      ? r.ships.find((f) => f.to === island && f.mission === "raid")
+      : undefined;
+    if (key === "sovereignty" && !charterRaid) return;
+    if (
+      cancelledOffensive ||
+      ["break", "attack", "settle", "sovereignty"].includes(key)
+    ) {
       const support =
         key === "attack"
           ? orders(s, island)
@@ -458,6 +469,10 @@ export function navigation(
               (boat) => boat.god === r.lands[island].owner,
             ),
         );
+      const earlyFoundation =
+        key === "settle" && s.level === 3
+          ? orders(s, island).find((action) => action.id === key)
+          : undefined;
       const descriptions: Record<string, string> = {
         pact: cancelledOffensive
           ? "Cette alliance annule ton offensive sur " +
@@ -465,7 +480,15 @@ export function navigation(
             ", sans remboursement des ressources engagées."
           : "",
         settle:
-          "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
+          s.level === 3
+            ? (earlyFoundation ? earlyFoundation.cost + ".\n" : "") +
+              "Cinq habitants quittent la capitale. Les routes commerciales s’ouvrent au niveau 4.\n\nGarder les cinq habitants accélère la croissance de la capitale. La colonie aura besoin de vivres."
+            : "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
+        sovereignty: charter
+          ? charter.cost +
+            ". Les renforts sont payés maintenant, sans remboursement si le raid est annulé.\n" +
+            (charter.detail ?? "")
+          : "",
         attack:
           risk(s, r.lands[island], r) +
           " · Force " +
@@ -499,11 +522,28 @@ export function navigation(
         descriptions[key],
         [
           [
-            "Confirmer",
+            charterRaid ? "Engager les renforts" : "Confirmer",
             () => {
               ($("close") as HTMLButtonElement).click();
               alertTime = 0;
               selected = island;
+              if (charterRaid) {
+                const current = orders(s, island).find(
+                  (action) => action.id === key,
+                );
+                if (
+                  !r.ships.includes(charterRaid) ||
+                  !current ||
+                  current.reason ||
+                  current.detail !== charter?.detail
+                ) {
+                  $("notice").textContent =
+                    "Le raid ou les conditions ont changé. Aucun renfort payé.";
+                  alertTime = performance.now() + 2400;
+                  update();
+                  return;
+                }
+              }
               commit();
             },
           ],
@@ -615,7 +655,8 @@ export function navigation(
       };
       controls.modal(
         "Ascension",
-        "Continuer garde ton royaume. Repartir remplace l’unique sauvegarde de campagne, après confirmation.",
+        "Continuer garde ton royaume. Repartir remplace l’unique sauvegarde de campagne, après confirmation." +
+          "\nAprès une Ascension, révèle toute la carte. Lors de certains raids, tu pourras faire d’un port sauvé un allié indépendant.",
         [
           ["Continuer cette partie", () => $("close").click()],
           ["Rejouer cette carte", () => confirmMap("same")],
@@ -878,7 +919,7 @@ export function navigation(
       html +=
         "<p>" +
         (s.level < 4
-          ? "Prochain jalon : niveau 4 pour fonder une colonie."
+          ? "Prochain jalon : niveau 4 pour ouvrir les routes commerciales."
           : s.level < 5
             ? "Prochain jalon : niveau 5 pour développer ton royaume."
             : r.rank < 10
@@ -1017,6 +1058,8 @@ export function navigation(
           : undefined;
       const advisedAction =
         advice?.action && actions.find((a) => a.id === advice.action);
+      const charterOption = colonyRaid && actions.find((a) => a.id === "sovereignty" && !a.reason);
+      const keepOption = charterOption && actions.find((a) => a.id === "defend" && !a.reason);
       let colonyBrief = "";
       let appuiVoyages = "";
       let appuiForecast = "";
@@ -1033,7 +1076,11 @@ export function navigation(
           "<h3>" +
           (first ? "Première expédition" : "Continuer l’exploration") +
           "</h3>" +
-          "<p>Révèle une île pour 4 bois et 4 vivres. La colonisation s’ouvre au niveau 4.</p>" +
+          "<p>Révèle une île pour 4 bois et 4 vivres." +
+          (first
+            ? " Une première reconnaissance permet de fonder dès le niveau 3 avec 12 habitants et les ressources."
+            : "") +
+          "</p>" +
           '<button data-action="suggest-exploration">Voir une île à explorer</button>';
       }
       if (l.known) {
@@ -1202,6 +1249,9 @@ export function navigation(
           "</p>";
         if (activeAppui) appuiVoyages += voyage;
         else html += voyage;
+        if (colonyInvasion && f.sovereignty !== undefined)
+          html += '<p class="voyage">Charte d’indépendance · ' +
+            gods[f.sovereignty] + ' · en attente du verdict</p>';
         if (hostile(f) && l.known) {
           const { force, projectedForce, guard, protectedUntilEnd, repelled } =
             (f === battle && outlook) || resistance(l, r, f);
@@ -1256,7 +1306,13 @@ export function navigation(
             "</p>";
           if (colonyInvasion) {
             colonyBrief = forceLine;
-            if (advice)
+            if (charterOption && keepOption)
+              colonyBrief +=
+                '<div class="practice-choices" role="group" aria-label="Après les renforts">' +
+                orderButton({ ...keepOption, title: "Garder l’île", detail: "" }) +
+                orderButton({ ...charterOption, title: "En faire une alliée", detail: "" }) +
+                "</div>";
+            else if (advice)
               colonyBrief +=
                 '<div class="defense-advice"><p class="income">' +
                 advice.text +
@@ -1385,6 +1441,8 @@ export function navigation(
         if (
           a.id.startsWith("reinforce-") ||
           a === advisedAction ||
+          a === charterOption ||
+          a === keepOption ||
           a === settle
         )
           continue;
