@@ -246,6 +246,7 @@ el("#new").onclick = () => {
 };
 type ModalAction = [label: string, run: () => void, disabled?: boolean];
 type ModalLead = { text?: string; action: ModalAction };
+type ModalPriority = { objective: string; status: string; action?: ModalAction };
 let ignoreOpeningTap = false;
 dialog.addEventListener(
   "pointerdown",
@@ -277,14 +278,15 @@ function modal(
   name: string,
   body: string,
   actions: ModalAction[] = [],
-  opening: boolean | "offensive-confirmation" | "founding-crew" = false,
+  opening: boolean | "offensive-confirmation" | "trade-confirmation" | "founding-crew" = false,
   lead?: ModalLead,
-  priority?: string,
+  priority?: ModalPriority,
 ) {
   game.fx.resetTradeReceipt();
   const openedOnPointerUp = opening === true;
-  const fixedActions = opening === "offensive-confirmation";
-  dialog.toggleAttribute("data-offensive-confirmation", fixedActions);
+  const fixedActions = opening === "offensive-confirmation" || opening === "trade-confirmation";
+  dialog.toggleAttribute("data-offensive-confirmation", opening === "offensive-confirmation");
+  dialog.toggleAttribute("data-trade-confirmation", opening === "trade-confirmation");
   dialog.toggleAttribute("data-founding-crew", opening === "founding-crew");
   // A mobile tap on the canvas can synthesize its click after opening a modal.
   ignoreOpeningTap = openedOnPointerUp;
@@ -319,9 +321,17 @@ function modal(
     article.prepend(row);
   }
   if (priority) {
-    const summary = document.createElement("p");
+    const summary = document.createElement("div");
     summary.className = "modal-priority";
-    summary.textContent = priority;
+    const objective = document.createElement("div");
+    objective.textContent = priority.objective;
+    const row = document.createElement("div");
+    row.className = "modal-build-status";
+    const status = document.createElement("span");
+    status.textContent = priority.status;
+    row.append(status);
+    if (priority.action) row.append(actionButton(priority.action));
+    summary.append(objective, row);
     article.prepend(summary);
   }
   for (const action of actions) article.append(actionButton(action));
@@ -525,7 +535,18 @@ function openVillage() {
       " — Maisons achevées : " + goal.homes + " / " + goal.needed +
       (goal.renovations ? " (dont " + goal.renovations + " en rénovation)" : "")
     : "Objectif · Cité sacrée atteinte. Ouvre l’archipel pour développer ton royaume.";
-  const priority = objective + "\n" + status;
+  const priority: ModalPriority = {
+    objective,
+    status,
+    action: builder
+      ? ["Voir le chantier", () => {
+          if (worksInProgress() !== builder) return;
+          dialog.close();
+          game.viewConstruction(builder);
+          hud();
+        }]
+      : undefined,
+  };
   const wish = request(s);
   const planAvailable = canChooseVillagePlan(s);
   const harborFirst = s.harborFirst === true;

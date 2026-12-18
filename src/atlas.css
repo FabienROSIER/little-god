@@ -635,3 +635,39 @@ main #archipel.danger {
   border-color: #e6b75380;
   background: #e6b7531c;
 }
+
+.cinder-field {
+  margin: 0.52rem 0;
+  padding: 0.58rem 0.64rem;
+  border-left: 3px solid #bca3d8;
+  border-radius: 0.3rem;
+  background: #192631;
+}
+.cinder-field h3,
+.cinder-field p {
+  margin: 0 0 0.35rem;
+}
+.cinder-field[data-state="harvest"] {
+  border-color: #9dc873;
+}
+
+#info .cinder-field-lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  gap: 6px;
+  align-items: center;
+}
+#info .cinder-field-lead:not(:has(> button)) { grid-template-columns: 1fr; }
+#info .cinder-field-lead h3 { margin: 0; font-size: 13px; line-height: 1.15; }
+#info .cinder-field-intent { color: #dbcde9; font-size: 11px; line-height: 1.1; display: block; }
+#info .cinder-field-lead > button {
+  width: 100%;
+  margin: 0;
+  min-height: 44px;
+  padding: 3px 4px;
+  line-height: 1.2;
+}
+@media (min-aspect-ratio: 11/10) and (max-width: 620px) {
+  #info .cinder-visit-heading { flex-wrap: wrap; gap: 2px; }
+  #info .cinder-visit-heading > button[data-action="zoom"] { width: 100%; }
+}
