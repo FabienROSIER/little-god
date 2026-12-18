@@ -508,6 +508,39 @@ function harbor(
   add("wedge", 0xe9a64a, mx + 0.17, y + 1.88, mz, 0.34, 0.16, 0.04);
 }
 
+function openedCommercialQuay(s: State) {
+  const r = s.realm;
+  return !!r && s.level >= 4 && r.lands.some((port) =>
+    port.id > 0 && port.known && port.route &&
+    (port.owner === 0 || (port.owner > 0 && r.pacts.includes(port.owner))));
+}
+
+function tradeShelterSite(seed: number, coast: number) {
+  // A removable shade on the beach, beside the way to the quay, not a second pier.
+  const x = -1.65;
+  let z = coast - 1.12;
+  while (z > coast - 2.4 && height(seed, x, z) < 0.25) z -= 0.12;
+  const terrain = [-0.59, 0.59].flatMap((side) =>
+    [-0.38, 0.38].map((depth) => height(seed, x + side, z + depth)));
+  const low = Math.min(...terrain),
+    floor = Math.max(...terrain) + 0.055;
+  return { x, z, low, floor };
+}
+
+function tradeShelter(put: Put, site: ReturnType<typeof tradeShelterSite>) {
+  const { x, z, low, floor } = site;
+  put("box", 0x9b8e73, x, (floor + low) / 2 - 0.035, z, 1.63,
+    floor - low + 0.15, 1.22);
+  for (const side of [-0.68, 0.68]) for (const depth of [-0.45, 0.45]) {
+    const h = depth < 0 ? 1.27 : 1.07;
+    put("box", 0x75543a, x + side, floor + h / 2 + 0.025, z + depth, 0.155, h, 0.16);
+  }
+  put("wedge", 0x4c918d, x, floor + 1.23, z, 1.50, 0.34, 1.88, -Math.PI / 2);
+  put("box", 0xc3bb95, x, floor + 1.085, z + 0.73, 1.87, 0.10, 0.12);
+  // An empty staging bench does not promise a cargo already delivered.
+  put("box", 0x976f4d, x, floor + 0.44, z - 0.16, 1.23, 0.13, 0.35);
+}
+
 // A pruned, spreading orchard tree. Its crown marks the food site even when
 // the villagers have picked it clean; fruit, not tree size, shows ripeness.
 function fruitTree(
@@ -647,7 +680,8 @@ export function models(scene: T.Object3D) {
     last = 0,
     coastSeed: number | undefined,
     coast = 6,
-    approach: ReturnType<typeof quayApproach> = [];
+    approach: ReturnType<typeof quayApproach> = [],
+    shelterSite: ReturnType<typeof tradeShelterSite> | undefined;
   return (
     s: State,
     t: number,
@@ -921,8 +955,13 @@ export function models(scene: T.Object3D) {
         coast = 6;
         while (coast < 11 && height(s.seed, 0, coast) > 0.12) coast += 0.08;
         approach = quayApproach(s.seed, coast);
+        shelterSite = undefined;
       }
       harbor(add, coast, t, night, miniature, approach);
+      if (!miniature && !snow && openedCommercialQuay(s)) {
+        shelterSite ??= tradeShelterSite(s.seed, coast);
+        tradeShelter(add, shelterSite);
+      }
     }
     if (miniature) {
       b.flush();
