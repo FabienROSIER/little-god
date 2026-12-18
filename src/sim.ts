@@ -669,13 +669,59 @@ export function work(s: State, p: Person, buildings: Site[], shelter?: Point) {
     }
   }
 }
+const finishedHomes = (s: State) =>
+  s.sites.filter((b) => b.kind === "Maison" && b.built === 1);
+const homeCapacity = (homes: Site[]) =>
+  homes.reduce((total, h) => total + 4 + Math.floor((h.tier - 1) * 1.5), 0);
+const buildThreshold = (capacity: number) => capacity - 3;
+const developmentReady = (s: State) =>
+  s.people.length > 0 &&
+  s.wood >= BUILD_MATERIALS.wood &&
+  s.stone >= BUILD_MATERIALS.stone &&
+  !s.sites.some((b) => house(b) && b.built < 1);
+
+function nextDevelopment(s: State, homes: number) {
+  const fieldPending = s.level >= 2 && !s.sites.some((b) => b.kind === "Champ");
+  const harborPlan = fieldPending && s.harborFirst === true;
+  const fourthHouse = harborPlan && s.level === 2 && homes === 3;
+  const kind = fourthHouse
+    ? "Maison"
+    : !harborPlan &&
+        s.level >= 3 &&
+        !s.sites.some((b) => b.kind === "Sanctuaire")
+      ? "Sanctuaire"
+      : fieldPending
+        ? "Champ"
+        : "Maison";
+  return { kind, fourthHouse } as const;
+}
+
+/** Present the actual population threshold when nothing else should start first. */
+export function housingPopulationWait(s: State) {
+  if (
+    s.level < 3 || s.level >= 5 ||
+    !developmentReady(s) ||
+    s.food <= s.people.length * 2 ||
+    s.dry ||
+    s.sites.some((b) => b.stock >= 0 && b.fire > 0)
+  )
+    return;
+  const homes = finishedHomes(s);
+  const { kind, fourthHouse } = nextDevelopment(s, homes.length);
+  if (
+    homes.length >= 6 || kind !== "Maison" || fourthHouse ||
+    homes.some((h) => h.tier < s.level)
+  )
+    return;
+  const required = buildThreshold(homeCapacity(homes));
+  const people = s.people.length;
+  if (people < required) return { people, required };
+}
+
 function develop(s: State) {
-  const homes = s.sites.filter((b) => b.kind === "Maison" && b.built === 1);
+  const homes = finishedHomes(s);
   const level = Math.min(5, homes.length - 1);
-  const capacity = homes.reduce(
-    (total, h) => total + 4 + Math.floor((h.tier - 1) * 1.5),
-    0,
-  );
+  const capacity = homeCapacity(homes);
   if (level > s.level) {
     s.level = level;
     note(s, levels[level - 1] + " · Niveau " + level);
@@ -694,28 +740,11 @@ function develop(s: State) {
     s.food -= 3;
     note(s, s.people.at(-1)!.name + " est né(e) !");
   }
-  if (
-    !s.people.length ||
-    s.wood < BUILD_MATERIALS.wood ||
-    s.stone < BUILD_MATERIALS.stone ||
-    s.sites.some((b) => house(b) && b.built < 1)
-  )
-    return;
-  const fieldPending = s.level >= 2 && !s.sites.some((b) => b.kind === "Champ");
-  const harborPlan = fieldPending && s.harborFirst === true;
-  const fourthHouse = harborPlan && s.level === 2 && homes.length === 3;
-  const kind = fourthHouse
-    ? "Maison"
-    : !harborPlan &&
-        s.level >= 3 &&
-        !s.sites.some((b) => b.kind === "Sanctuaire")
-      ? "Sanctuaire"
-      : fieldPending
-        ? "Champ"
-        : "Maison";
+  if (!developmentReady(s)) return;
+  const { kind, fourthHouse } = nextDevelopment(s, homes.length);
   if (
     kind === "Maison" &&
-    (homes.length >= 6 || (!fourthHouse && capacity > s.people.length + 3))
+    (homes.length >= 6 || (!fourthHouse && s.people.length < buildThreshold(capacity)))
   ) {
     const b = homes.find((h) => h.tier < s.level);
     if (!b) return;

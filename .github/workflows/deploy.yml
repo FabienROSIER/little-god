@@ -12,12 +12,21 @@ concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  build:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
+    outputs:
+      dist_hash: ${{ steps.bundle.outputs.dist_hash }}
+      inventory: ${{ steps.inventory.outputs.inventory }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -25,31 +34,121 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      - name: Typecheck and build once
+        run: npm run build
+      - name: Record the full Playwright inventory
+        id: inventory
+        env:
+          PUBLIC_URL: ''
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/little-god-inventory.json
+        run: |
+          npm run e2e -- --list --forbid-only --reporter=json
+          node .github/scripts/verify-e2e.mjs inventory "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Fingerprint the exact site
+        id: bundle
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s dist/index.html
+          # Pages excludes .git/.github and dereferences links. Reject these before testing.
+          test -z "$(find dist \( -name .git -o -name .github -o ! \( -type f -o -type d \) \) -print -quit)"
+          archive="$RUNNER_TEMP/little-god-dist.tar"
+          tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --hard-dereference -C dist -cf "$archive" .
+          digest=$(sha256sum "$archive")
+          printf 'dist_hash=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: captures
-          path: captures/
-      - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main'
+          # Stable on re-run failed jobs, even when prepare is not repeated.
+          name: little-god-dist-${{ github.run_id }}
+          path: ${{ runner.temp }}/little-god-dist.tar
+          if-no-files-found: error
+          overwrite: true
+
+  browser_1:
+    needs: prepare
+    uses: ./.github/workflows/browser-check.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      shard: 1
+      dist_hash: ${{ needs.prepare.outputs.dist_hash }}
+
+  browser_2:
+    needs: prepare
+    uses: ./.github/workflows/browser-check.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      shard: 2
+      dist_hash: ${{ needs.prepare.outputs.dist_hash }}
+
+  # Preserve the existing required "build" check, including on failure or cancellation.
+  build:
+    if: ${{ always() }}
+    needs: [prepare, browser_1, browser_2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require preparation and both browser jobs
+        env:
+          PREPARE: ${{ needs.prepare.result }}
+          BROWSER_1: ${{ needs.browser_1.result }}
+          BROWSER_2: ${{ needs.browser_2.result }}
+        run: |
+          test "$PREPARE" = success && test "$BROWSER_1" = success && test "$BROWSER_2" = success
+      - uses: actions/checkout@v4
         with:
-          path: ./dist
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify the exact partition and the tested site hash
+        env:
+          DIST_HASH: ${{ needs.prepare.outputs.dist_hash }}
+          INVENTORY: ${{ needs.prepare.outputs.inventory }}
+          BROWSER_PROOF_1: ${{ needs.browser_1.outputs.proof }}
+          BROWSER_PROOF_2: ${{ needs.browser_2.outputs.proof }}
+        run: node .github/scripts/verify-e2e.mjs gate
+
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: [prepare, build]
     permissions:
+      actions: read
       pages: write
       id-token: write
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: little-god-dist-${{ github.run_id }}
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+      - name: Restore only the tested site
+        env:
+          DIST_HASH: ${{ needs.prepare.outputs.dist_hash }}
+        run: |
+          archive="$RUNNER_TEMP/little-god-dist.tar"
+          printf '%s  %s\n' "$DIST_HASH" "$archive" | sha256sum --strict -c -
+          mkdir dist
+          tar -xf "$archive" -C dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          # A deploy-only retry makes a new Pages artifact from the tested, unchanged dist.
+          name: github-pages-${{ github.run_attempt }}
+          path: ./dist
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
       - name: Check published HTML
-        run: curl --fail --retry 5 --retry-all-errors --location "${{ steps.deployment.outputs.page_url }}" | grep -q 'LITTLE GOD'
+        run: |
+          html="$RUNNER_TEMP/little-god-published.html"
+          curl --fail --retry 5 --retry-all-errors --location "${{ steps.deployment.outputs.page_url }}" --output "$html"
+          grep -q 'LITTLE GOD' "$html"
