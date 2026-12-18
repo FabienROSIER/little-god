@@ -45,3 +45,16 @@ test("Le rôle emploie les six pièces existantes et aucune géométrie nouvelle
     parts.reduce((total, [shape]) => total + budget[shape], 0);
   assert.ok(triangles(front) <= triangles(village));
 });
+
+test("Au-dessus du corps, une coiffe de défenseur dépasse le casque adverse sans recolorer le camp", () => {
+  const attacker = draw(true);
+  const defender = draw(false);
+  const helm = attacker.find(([shape, , , y]) => y > 0.32 && shape === "stone");
+  const brim = defender.find(
+    ([, c, , y, , , depth]) => c === 0x52e6f4 && y > 0.3 && depth <= 0.07,
+  );
+  assert.ok(brim[5] >= helm[5] + 0.025, "le bord visible excède le casque");
+  const budget = { pole: 28, ball: 80, stone: 36, box: 12 };
+  const total = defender.reduce((sum, [shape]) => sum + budget[shape], 0);
+  assert.ok(total <= 256, "pas plus de triangles que la figurine actuelle");
+});

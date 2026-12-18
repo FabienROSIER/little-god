@@ -440,12 +440,32 @@ function sanctuary(
   }
 }
 
+function quayApproach(seed: number, coast: number) {
+  const start = 6.67,
+    fromX = 0.42 * Math.sin(start * 1.25);
+  const step = (coast - 0.51 - start) / 6;
+  if (step <= 0.04) return [];
+  return Array.from({ length: 6 }, (_, index) => {
+    const progress = (index + 0.5) / 6;
+    const x = fromX * (1 - progress),
+      z = start + (index + 0.5) * step;
+    return {
+      x,
+      y: height(seed, x, z) + 0.027,
+      z,
+      width: 0.79 + 0.29 * progress,
+      depth: step + 0.022,
+    };
+  });
+}
+
 function harbor(
   add: Put,
   coast: number,
   t: number,
   night: boolean,
   mini: boolean,
+  approach: ReturnType<typeof quayApproach>,
 ) {
   const wood = 0x956847,
     pale = 0xbc8b5d,
@@ -455,6 +475,18 @@ function harbor(
     add("box", wood, 0, 0.25, coast + 0.73, 1.17, 0.18, 2.61);
     add("box", pale, 0.16, 0.33, coast + 1.82, 1.49, 0.09, 0.42);
   } else {
+    // Connect the existing gravel path to the planks with limestone treads.
+    for (const [i, step] of approach.entries())
+      add(
+        "box",
+        i % 2 ? 0xc3ac82 : 0xd1bb93,
+        step.x,
+        step.y,
+        step.z,
+        step.width,
+        0.105,
+        step.depth,
+      );
     add("box", tar, 0, 0.16, coast + 0.73, 0.94, 0.17, 2.59);
     for (let j = 0; j < 12; j++) {
       const head = j >= 10;
@@ -654,7 +686,8 @@ export function models(scene: T.Object3D) {
   let windmill = 0,
     last = 0,
     coastSeed: number | undefined,
-    coast = 6;
+    coast = 6,
+    approach: ReturnType<typeof quayApproach> = [];
   return (
     s: State,
     t: number,
@@ -902,8 +935,9 @@ export function models(scene: T.Object3D) {
         coastSeed = s.seed;
         coast = 6;
         while (coast < 11 && height(s.seed, 0, coast) > 0.12) coast += 0.08;
+        approach = quayApproach(s.seed, coast);
       }
-      harbor(add, coast, t, night, miniature);
+      harbor(add, coast, t, night, miniature, approach);
     }
     if (miniature) {
       b.flush();

@@ -19,6 +19,10 @@ const lots = [
   [1.8, 4.6],
   [-1.9, 4.6],
 ];
+/** Extra building that is already complete when five founders land. */
+export function foundingBuilding(biome: Land["kind"]) {
+  return biome === 2 ? "Champ" : biome === 8 ? "Sanctuaire" : undefined;
+}
 export function settlement(seed: number, l: Land, founders?: Person[]) {
   const s = create(seed);
   s.sites = s.sites.filter(
@@ -51,8 +55,9 @@ export function settlement(seed: number, l: Land, founders?: Person[]) {
   }
   for (const [x, z] of lots.slice(0, Math.min(6, 1 + Math.ceil(l.pop / 6))))
     build("Maison", x, z);
-  if (l.pop >= 10 || l.kind === 2) build("Champ", 5, 2.6);
-  if (l.pop >= 18 || l.kind === 8) build("Sanctuaire", -5, 1.8);
+  const starting = foundingBuilding(l.kind);
+  if (l.pop >= 10 || starting === "Champ") build("Champ", 5, 2.6);
+  if (l.pop >= 18 || starting === "Sanctuaire") build("Sanctuaire", -5, 1.8);
   // Every biome must support food gathering and house construction.
   for (const [i, kind] of (["Verger", "Arbre", "Roche"] as const).entries()) {
     if (!s.sites.some((v) => v.kind === kind))

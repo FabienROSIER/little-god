@@ -1,4 +1,4 @@
-import { navigation } from "./atlas";
+import { atlasBalanceLabels, navigation } from "./atlas";
 import { advance, WELCOME_DELIVERED, WELCOME_CANCELLED } from "./realm";
 
 import { arena } from "./arena";
@@ -657,6 +657,10 @@ hint.onclick = () => {
   }
   if (power >= 0) power = -1;
   else if (performance.now() >= until) {
+    if (hint.hasAttribute("data-first-port")) {
+      el("#archipel").click();
+      return;
+    }
     if (hint.hasAttribute("data-stone-shortcut")) {
       // Give the native dialog an explicit return target, including after a touch.
       hint.focus({ preventScroll: true });
@@ -674,13 +678,13 @@ const symbols = [
   "M1 13L7 4L17 3L23 14L16 21L6 20ZM1 13L11 10L17 3M11 10L16 21M11 10L23 14",
   paths[3],
 ];
-function resources(symbols: string[], labels: string[]) {
+function resources(symbols: string[], labels: readonly string[]) {
   return symbols
     .map(
       (d, i) =>
         '<i title="' +
         labels[i] +
-        '"><svg viewBox="0 0 24 24"><path d="' +
+        '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
         d +
         '"/></svg><b></b></i>',
     )
@@ -946,14 +950,14 @@ const resourceButtons = symbols.map((d, index) => {
   el("#stats").append(button);
   return button;
 });
-el("#balance").innerHTML = resources(
+el("#balance").innerHTML = '<span class="balance-key">Réserves ›</span>' + resources(
   [
     ...symbols.slice(0, 4),
     "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0 M12 6l4 6-4 6-4-6Z",
     "M14 1L4 14H11L9 23L20 9H13Z",
     symbols[4],
   ],
-  [...labels.slice(0, 4), "Or", "Énergie", "Ferveur"],
+  atlasBalanceLabels,
 );
 const debrisPowers = [4, 5];
 function hud() {
@@ -1065,6 +1069,15 @@ function hud() {
       ? "Prochain chantier · Choisir ›"
       : undefined;
   const showingMessage = performance.now() < until;
+  const firstPortHint =
+    s.people.length &&
+    s.level >= 3 &&
+    !s.realm &&
+    wish?.i !== 0 &&
+    wish?.i !== 2
+      ? "Port ouvert · Voir l’archipel ›"
+      : undefined;
+  hint.toggleAttribute("data-first-port", !!firstPortHint);
   const gap = constructionGap();
   const stoneHint =
     s.people.length &&
@@ -1102,7 +1115,8 @@ function hud() {
         ? message
         : power >= 0
           ? powers[power] + " · " + guide[power] + "  ×"
-          : (villagePlanHint ??
+          : (firstPortHint ??
+            villagePlanHint ??
             stoneHint ??
             [
               "Pouvoir : choisis une icône, puis touche l’île · Aide",

@@ -6,6 +6,7 @@ import {
   voyageSeconds,
 } from "./voyage-guide";
 import { tradeReadout } from "./trade-readout";
+import { foundingBuilding } from "./settlement";
 import "./atlas.css";
 import {
   biomes,
@@ -64,6 +65,15 @@ function orderButton(a: Order) {
 const color = (n: number) =>
   "#" + (flags[n] ?? 0xdae7de).toString(16).padStart(6, "0");
 const seconds = (n: number) => Math.max(0, Math.ceil(n / 10)) + " s";
+export const atlasBalanceLabels = [
+  "Habitants", "Vivres", "Bois", "Pierre", "Or", "Énergie", "Ferveur",
+] as const;
+function atlasBalances(s: State, r: Realm) {
+  return [
+    s.people.length, s.food, s.wood, s.stone, r.gold,
+    Math.floor(s.energy), Math.floor(s.glory),
+  ];
+}
 export function navigation(
   s: State,
   game: ReturnType<typeof view>,
@@ -94,6 +104,24 @@ export function navigation(
     panel = $("info"),
     tags: HTMLButtonElement[] = [];
   const active = () => !atlas.hidden;
+  $("balance").onclick = () => {
+    if (!active() || !s.realm) return;
+    const [people, food, wood, stone, gold, energy, fervor] = atlasBalances(s, s.realm);
+    controls.modal("Réserves de l’archipel", [
+      "Village de départ",
+      "Habitants : " + people + " · travail et équipages.",
+      "Vivres : " + food + " · repas et expéditions.",
+      "Bois : " + wood + " · chantiers et départs.",
+      "Pierre : " + stone + " · constructions.",
+      "Les réserves locales sont dans la fiche de chaque île connue.",
+      "",
+      "Royaume",
+      "Or : " + gold + " · ordres maritimes.",
+      "Énergie : " + energy + " / 100 · lancer un miracle.",
+      "Ferveur : " + fervor + " · débloque des miracles et paie certains actes.",
+      "La Foi n’est pas une réserve. Elle mesure l’adhésion des îles.",
+    ].join("\n"));
+  };
   let verdict: { entry: string; until?: number } | undefined;
   function receiveBattleOutcome(entry: string) {
     verdict = { entry };
@@ -137,7 +165,12 @@ export function navigation(
     save(s);
     tone(485);
   }
-  $("archipel").onclick = () => open(s.realm ? (warning(s.realm)?.to ?? 0) : 0);
+  $("archipel").onclick = () => {
+    const r = s.realm;
+    const battle =
+      r && (warning(r) ?? r.ships.find((f) => activeOffensive(f, r.time)));
+    open(battle?.to ?? 0);
+  };
   const waters = $("waters");
   let drag = 0,
     downX = 0,
@@ -316,6 +349,12 @@ export function navigation(
       zoom = !zoom;
       last = "";
       update();
+      if (e.detail === 0) {
+        const focus = zoom
+          ? panel.querySelector<HTMLButtonElement>('[data-action="zoom"]')
+          : tags[selected];
+        focus?.focus({ preventScroll: true });
+      }
     } else if (k === "ascend") {
       const legacy = (s.legacy ?? 0) + 1;
       controls.modal(
@@ -395,15 +434,7 @@ export function navigation(
       (s.level < 5 ? s.level : r.rank);
     $("seaSpeed").textContent = "×" + controls.speed();
 
-    const values = [
-      s.people.length,
-      s.food,
-      s.wood,
-      s.stone,
-      r.gold,
-      Math.floor(s.energy),
-      Math.floor(s.glory),
-    ];
+    const values = atlasBalances(s, r);
     $("balance")
       .querySelectorAll("b")
       .forEach((el, i) => {
@@ -673,15 +704,19 @@ export function navigation(
           '<button data-action="suggest-exploration">Voir une île à explorer</button>';
       }
       if (l.known) {
-        if (!battle)
+        if (!battle) {
+          const starting = l.owner === -1 ? foundingBuilding(l.kind) : undefined;
           html +=
             '<p style="color:' +
             color(l.owner) +
             '">' +
-            owner +
-            " · " +
-            biomes[l.kind] +
+            (starting === "Champ"
+              ? "Prairie inhabitée · <b>Champ actif à la fondation</b>"
+              : starting === "Sanctuaire"
+                ? "Inhabitée · <b>Sanctuaire bâti à la fondation</b>"
+                : owner + " · " + biomes[l.kind]) +
             "</p>";
+        }
         if (l.id && !battle) {
           const commerce = tradeReadout(r, l.id);
           if (commerce) html += "<p>" + commerce + "</p>";
@@ -908,8 +943,7 @@ export function navigation(
               : "Vue rapprochée") +
           "</button>"
         : "";
-      if (battle && zoomButton) html = zoomButton + html;
-      else html += zoomButton;
+      if (!zoom) html = battle ? zoomButton + html : html + zoomButton;
       if (!battle && l.known && l.owner >= 0 && zoom)
         html += '<button data-action="census">Voir les habitants</button>';
       if (battle) {
@@ -945,6 +979,8 @@ export function navigation(
       for (const a of actions)
         if (!a.id.startsWith("reinforce-") && a !== advisedAction)
           html += orderButton(a);
+      // The island pins are hidden in close-up; expose the return before details.
+      if (zoom) html = zoomButton + html;
     }
     if (html !== last) {
       const top =
