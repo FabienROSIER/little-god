@@ -25,6 +25,53 @@ test("Sans WebGL2, le jeu explique le blocage et ne modifie pas la sauvegarde", 
   );
 });
 
+test("Un chargement incomplet propose de recharger sans toucher à la sauvegarde", async ({
+  page,
+}) => {
+  const builtMain = /\/assets\/main-[^/]+\.(?:js|css)(?:\?|$)/;
+  const blocked = new Set();
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("test-boot-prepared")) {
+      localStorage.setItem("little-god-v1", "sauvegarde intacte");
+      sessionStorage.setItem("test-boot-prepared", "1");
+    }
+  });
+  const inject = (route) => {
+    blocked.add(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 404, body: "Ancienne ressource absente" });
+  };
+  const pageErrors = [];
+  let navigations = 0;
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+      navigations++;
+  });
+
+  await page.route(builtMain, inject);
+  await page.goto("./");
+  await expect(page.getByRole("alert")).toContainText("jeu n’a pas fini");
+  await expect(page.getByRole("alert")).not.toContainText("WebGL");
+  await expect
+    .poll(() => [...blocked].map((path) => path.split(".").at(-1)).sort())
+    .toEqual(["css", "js"]);
+  const retry = page.getByRole("button", { name: "Recharger la page" });
+  await expect(retry).toBeVisible();
+  expect(navigations).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem("little-god-v1"))).toBe(
+    "sauvegarde intacte",
+  );
+  expect(pageErrors).toEqual([]);
+
+  await page.unroute(builtMain, inject);
+  await retry.click();
+  await expect(
+    page.getByRole("button", { name: "Nouvelle partie" }),
+  ).toBeEnabled();
+  expect(navigations).toBe(2);
+  expect(pageErrors).toEqual([]);
+});
+
 test("Sur téléphone, une sauvegarde précédente garde un objectif et des conseils après 35 s", async ({
   browser,
   baseURL,

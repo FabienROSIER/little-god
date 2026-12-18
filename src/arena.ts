@@ -38,7 +38,7 @@ import { effect, powers, tick, type State } from "./sim";
 import type { view } from "./view";
 import { tone } from "./audio";
 import { announceDawnIssue, redeemDawn } from "./dawn";
-import { save } from "./save";
+import { campaignChangedElsewhere, save } from "./save";
 
 const $ = (id: string) => document.getElementById(id)!;
 const colors = ["#73e1ff", "#89ffc2", "#f4acff", "#ffbf71"];
@@ -230,6 +230,8 @@ export function arena(
     $("arena").hidden = false;
   }
   function applyDawn() {
+    // A stale village must not reserve an Aube in the shared challenge profile.
+    if (campaignChangedElsewhere()) return "campaign" as const;
     const issue = redeemDawn(s, profile, write, save);
     if (issue) return issue;
     leave(true);
