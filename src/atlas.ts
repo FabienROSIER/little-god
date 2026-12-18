@@ -23,6 +23,7 @@ import {
   order,
   orders,
   offersWelcomeCargo,
+  pactCancelsFleet,
   WELCOME_LOAD_LABEL,
   ranks,
   realm,
@@ -31,6 +32,7 @@ import {
   warning,
   type Order,
   type Realm,
+  type TradeReceipt,
 } from "./realm";
 import { chart } from "./seascape";
 import type { view } from "./view";
@@ -97,6 +99,7 @@ export function navigation(
     zoom = false,
     tab = "land",
     last = "",
+    lastPanelView = "",
     alertTime = 0,
     shown = -1,
     lastCombatCheck = s.realm?.time ?? -1;
@@ -122,6 +125,28 @@ export function navigation(
       "La Foi n’est pas une réserve. Elle mesure l’adhésion des îles.",
     ].join("\n"));
   };
+  let recentTrade:
+    | { from: number; time: number; atCapital: string; atOrigin: string }
+    | undefined;
+  function receiveTrade(receipt: TradeReceipt) {
+    if (!s.realm?.lands[receipt.from]?.known) return;
+    const amounts = [
+      receipt.food && `+${receipt.food} vivres`,
+      receipt.wood && `+${receipt.wood} bois`,
+      receipt.stone && `+${receipt.stone} pierres`,
+      receipt.gold && `+${receipt.gold} or`,
+      receipt.glory && `+${receipt.glory} ferveur`,
+    ].filter(Boolean);
+    const safeText = (name: string) =>
+      name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const gain = amounts.join(" · ");
+    recentTrade = {
+      from: receipt.from,
+      time: s.realm.time,
+      atCapital: "Caisse reçue · " + safeText(receipt.name) + " : " + gain,
+      atOrigin: "Caisse livrée à " + safeText(s.realm.lands[0].name) + " : " + gain,
+    };
+  }
   let verdict: { entry: string; until?: number } | undefined;
   function receiveBattleOutcome(entry: string) {
     verdict = { entry };
@@ -155,6 +180,7 @@ export function navigation(
       return;
     }
     const r = realm(s);
+    recentTrade = undefined;
     lastCombatCheck = r.time;
     r.lands[0].pop = s.people.length;
     map ??= chart(game.renderer, s, game.shadows);
@@ -271,14 +297,32 @@ export function navigation(
       save(s);
       update();
     };
-    if (["break", "attack", "settle"].includes(key)) {
+    const cancelledOffensive =
+      key === "pact" &&
+      r.ships.find((f) => f.god === 0 && pactCancelsFleet(r, f, r.lands[island].owner));
+    if (cancelledOffensive || ["break", "attack", "settle"].includes(key)) {
       const support =
         key === "attack"
           ? orders(s, island)
               .find((action) => action.id === key)
               ?.supportPreview?.()
           : undefined;
+      const endsSupport =
+        key === "break" &&
+        r.ships.some(
+          (fleet) =>
+            fleet.god === 0 &&
+            fleet.mission === "attack" &&
+            resistance(r.lands[fleet.to], r, fleet).support.some(
+              (boat) => boat.god === r.lands[island].owner,
+            ),
+        );
       const descriptions: Record<string, string> = {
+        pact: cancelledOffensive
+          ? "Cette alliance annule ton offensive sur " +
+            r.lands[cancelledOffensive.to].name +
+            ", sans remboursement des ressources engagées."
+          : "",
         settle:
           "Cinq habitants quitteront la capitale pour fonder une colonie. Elle consommera des vivres et pourra être attaquée.",
         attack:
@@ -304,7 +348,10 @@ export function navigation(
           (support ? "\n" : " ") +
           "Conquérir fortifie les rivaux et accélère leurs ripostes. Rappeler la flotte avant l’arrivée rend la moitié du bois et des vivres.",
         break:
-          "La rupture annule les routes avec cet allié et efface ton influence chez lui.",
+          "La rupture annule les routes avec cet allié et efface ton influence chez lui." +
+          (endsSupport
+            ? " Ses renforts feront demi-tour et leur appui ne comptera plus dans l’offensive."
+            : ""),
       };
       controls.modal(r.lands[island].name, descriptions[key], [
         [
@@ -499,13 +546,15 @@ export function navigation(
       const title = (signal?.icon ?? "") + (a.known ? a.name : "?");
       if (tag.textContent !== title) tag.textContent = title;
       const voyage = voyages.find((f) => f.to === a.id);
+      const returning =
+        voyage?.mission === "support" && voyage.detachment?.returning;
       const landed = assault?.to === a.id;
       const seaTime = voyage ? voyageSeconds(voyage, r.time) + " s" : "";
       const phase = landed
         ? "Combat · " +
           (voyage?.mission === "support" ? "Appui " + seaTime : remaining)
         : seaTime
-          ? "En mer · " + seaTime
+          ? (returning ? "Retour · " : "En mer · ") + seaTime
           : "";
       tag.toggleAttribute("data-combat", landed);
       if (phase) {
@@ -514,8 +563,10 @@ export function navigation(
       const name = voyage
         ? (voyage === welcome
             ? "Caisse de bienvenue"
-            : fleetNames[voyage.mission]) +
-          " en mer vers " +
+            : returning
+              ? "Retour des renforts"
+              : fleetNames[voyage.mission]) +
+          (returning ? " vers " : " en mer vers ") +
           (a.known ? a.name : "la brume " + a.id) +
           " · " +
           voyageSeconds(voyage, r.time) +
@@ -717,9 +768,17 @@ export function navigation(
                 : owner + " · " + biomes[l.kind]) +
             "</p>";
         }
+        const receipt =
+          recentTrade &&
+          !battle &&
+          (!l.id || l.id === recentTrade.from) &&
+          r.time - recentTrade.time <= 160
+            ? '<p class="income">' + (l.id ? recentTrade.atOrigin : recentTrade.atCapital) + "</p>"
+            : "";
         if (l.id && !battle) {
           const commerce = tradeReadout(r, l.id);
           if (commerce) html += "<p>" + commerce + "</p>";
+          html += receipt;
         }
         if (l.owner >= 0)
           html +=
@@ -805,7 +864,7 @@ export function navigation(
             (r.tide > r.time
               ? "<br>Marées · " + seconds(r.tide - r.time)
               : "") +
-            "</p>";
+            "</p>" + receipt;
         }
       } else
         html +=
@@ -991,6 +1050,14 @@ export function navigation(
       if (zoom && !hasSupport) html = zoomButton + html;
     }
     if (html !== last) {
+      const panelView = selected + ":" + tab + ":" + zoom;
+      const focused = document.activeElement;
+      const action =
+        panelView === lastPanelView &&
+        focused instanceof HTMLButtonElement &&
+        panel.contains(focused)
+          ? focused.dataset.action
+          : undefined;
       const top =
         panel.querySelector(".safe,.danger") &&
         !html.includes('class="safe"') &&
@@ -1023,6 +1090,17 @@ export function navigation(
       while (panel.children.length > nodes.length)
         panel.lastElementChild!.remove();
       panel.scrollTop = top;
+      // A voyage or shortage can move an unchanged action while time is running.
+      // Never pass keyboard focus to a command on a different island or view.
+      if (action && document.activeElement === document.body) {
+        const same = Array.from(
+          panel.querySelectorAll<HTMLButtonElement>("button[data-action]:enabled"),
+        ).find((button) => button.dataset.action === action);
+        same?.focus({ preventScroll: true });
+        if (same?.matches(":focus-visible"))
+          same.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      lastPanelView = panelView;
       last = html;
     }
   }
@@ -1038,5 +1116,5 @@ export function navigation(
         b.style.top = y + "px";
       }
   }
-  return { active, render, update, receiveBattleOutcome };
+  return { active, render, update, receiveBattleOutcome, receiveTrade };
 }

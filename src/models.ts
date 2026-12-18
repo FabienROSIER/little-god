@@ -697,6 +697,7 @@ export function models(scene: T.Object3D) {
     miniature = false,
     limestoneFlank = false,
     votiveBelfry = false,
+    prairieMill = false,
   ) => {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
@@ -826,12 +827,16 @@ export function models(scene: T.Object3D) {
         );
       } else if (kind === "Champ") {
         // The field's mill is a visible wind gauge.
-        const mx = x + 0.42,
-          mz = z - 0.55,
+        // The prairie has a ready field from founding. Keep its mill
+        // inside the existing clearing but on the side of the crop rows.
+        const edge = prairieMill && !miniature;
+        const mx = x + (edge ? -0.98 : 0.42),
+          mz = z + (edge ? 0.2 : -0.55),
+          ground = edge ? height(s.seed, mx, mz) : y,
           a = v.built;
-        add("pole", cream, mx, y + 0.75 * a, mz, 0.79, 1.6 * a, 0.79);
-        add("fir", 0xae4733, mx, y + 1.79 * a, mz, 0.96, 0.8 * a, 0.96);
-        add("ball", brown, mx, y + 1.34 * a, mz + 0.44, 0.23);
+        add("pole", cream, mx, ground + 0.75 * a, mz, 0.79, 1.6 * a, 0.79);
+        add("fir", 0xae4733, mx, ground + 1.79 * a, mz, 0.96, 0.8 * a, 0.96);
+        add("ball", brown, mx, ground + 1.34 * a, mz + 0.44, 0.23);
         for (let j = 0; j < 4; j++) {
           const r = windmill + (j * Math.PI) / 2;
           for (let k = 0; k < 2; k++) {
@@ -840,7 +845,7 @@ export function models(scene: T.Object3D) {
               "box",
               k ? 0xffefb5 : brown,
               mx + Math.cos(r) * d,
-              y + 1.34 * a + Math.sin(r) * d,
+              ground + 1.34 * a + Math.sin(r) * d,
               mz + 0.45,
               k ? 0.52 * a : 0.92 * a,
               k ? 0.18 * a : 0.06 * a,
@@ -970,6 +975,7 @@ export function models(scene: T.Object3D) {
         W: number,
         H = W,
         D = W,
+        roll = 0,
       ) => {
         b.put(
           shape,
@@ -981,6 +987,7 @@ export function models(scene: T.Object3D) {
           H,
           D,
           pose.yaw,
+          roll,
         );
       };
       const { x, z } = pose,
@@ -1004,8 +1011,8 @@ export function models(scene: T.Object3D) {
           "ball",
           skin,
           x + 0.165 * f,
-          h + 0.27 + (p.fear ? 0.24 : 0),
-          z - step * f * 0.09,
+          h + (p.carry === "Arbre" ? 0.32 : 0.27 + (p.fear ? 0.24 : 0)),
+          z + (p.carry === "Arbre" ? 0.15 : -step * f * 0.09),
           0.093,
           0.19,
           0.102,
@@ -1038,14 +1045,13 @@ export function models(scene: T.Object3D) {
         add("pole", 0xffbe5b, x, h + 0.69, z, 0.55, 0.055, 0.55);
         add("pole", 0xe99632, x, h + 0.77, z, 0.32, 0.15, 0.32);
       }
-      if (p.carry)
+      // A carried log spans both hands; stone and food keep their small loads.
+      if (p.carry === "Arbre")
+        add("pole", 0x9c5e33, x, h + 0.34, z + 0.23, 0.22, 0.72, 0.22, Math.PI / 2);
+      else if (p.carry)
         add(
           "stone",
-          p.carry === "Arbre"
-            ? 0x874325
-            : p.carry === "Roche"
-              ? 0xa49183
-              : 0xff6034,
+          p.carry === "Roche" ? 0xa49183 : 0xff6034,
           x,
           h + 0.34,
           z + 0.23,

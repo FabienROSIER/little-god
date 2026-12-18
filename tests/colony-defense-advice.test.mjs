@@ -76,3 +76,23 @@ test("le conseil ne s’applique ni en brume, ni à une offensive, ni quand le r
   s.realm.time = 10470;
   assert.equal(get(), undefined);
 });
+
+test("Grâce suffit à égalité et passe avant le Bouclier, sans lancer d’ordre", () => {
+  const s = structuredClone(miel);
+  const land = s.realm.lands[1];
+  const raid = raidOnFirstColony(s);
+  s.stone = 9;
+  raid.strength = warfare.defense(land, s.realm) + 7;
+  s.realm.time = raid.end - 51;
+  const snapshot = structuredClone(s);
+  assert.equal(advice(s)?.action, "grace", "la Grâce réellement disponible et suffisante est proposée");
+  assert.deepEqual(s, snapshot, "l’aperçu ne doit pas dépenser");
+  s.realm.time = raid.end - 50;
+  assert.equal(advice(s)?.action, "shield", "à cinq secondes, Grâce est trop tardive");
+  s.realm.time = raid.end - 51;
+  raid.strength++;
+  assert.equal(advice(s)?.action, "shield", "+7 ne suffit pas à sauver le raid");
+  raid.strength--;
+  s.stone = 16;
+  assert.equal(advice(s)?.action, "build", "le choix du fort existant garde priorité");
+});
