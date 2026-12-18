@@ -1,4 +1,4 @@
-import { markRealmRehearsal, order, orders, type FoundingCrew } from "./realm.ts";
+import { hostile, markRealmRehearsal, order, orders, type FoundingCrew } from "./realm.ts";
 import { canWriteCampaign, decodeCampaignSnapshot } from "./save.ts";
 import type { State } from "./sim.ts";
 
@@ -74,4 +74,24 @@ export function replayPoint(s: State) {
     return null;
   markRealmRehearsal(state);
   return { island: land.id, name: land.name, originalTitle, state };
+}
+
+// A real, affordable alternative at the saved departure, not a forecast.
+export function replayOpening(s: State, point: ReturnType<typeof replayPoint>) {
+  const current = s.realm;
+  const then = point?.state.realm;
+  if (!point || !current || !then || current.welcomeCrate || current.comptoir ||
+      current.comptoirUsed || current.comptoirClosure ||
+      (current.goalPath && !current.victories.includes(current.goalPath))) return null;
+
+  for (const land of then.lands) {
+    if (!land.known || land.owner <= 0 || land.id === point.island ||
+        then.ships.some(fleet => fleet.to === land.id && hostile(fleet))) continue;
+    for (const candidate of orders(point.state, land.id)) {
+      const order = candidate.id;
+      if ((order === "aid-welcome" || order === "comptoir") && !candidate.reason)
+        return { id: land.id, name: land.name, order, cost: candidate.cost };
+    }
+  }
+  return null;
 }

@@ -1,3 +1,4 @@
+import { cinderField } from "./settlement";
 import { chooseTrackedGoal, seaGoal } from "./campaign-goals";
 import { nextAscension, type AscensionMap } from "./ascension";
 import {
@@ -8,7 +9,7 @@ import {
   discoveryAnnouncement,
   voyageSeconds,
 } from "./voyage-guide";
-import { tradeReadout } from "./trade-readout";
+import { comptoirReadout, tradeReadout } from "./trade-readout";
 import { foundingBuilding } from "./settlement";
 import "./atlas.css";
 import {
@@ -49,7 +50,7 @@ import { chart } from "./seascape";
 import type { view } from "./view";
 import { create, type State } from "./sim";
 import { campaignChangedElsewhere, save } from "./save";
-import { replayPoint, takeOrder, type TurningPoint } from "./turning-point";
+import { replayOpening, replayPoint, takeOrder, type TurningPoint } from "./turning-point";
 import { tone } from "./audio";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -118,7 +119,7 @@ export function navigation(
       title: string,
       text: string,
       actions?: [string, () => void][],
-      opening?: "offensive-confirmation" | "founding-crew",
+      opening?: "offensive-confirmation" | "trade-confirmation" | "founding-crew",
     ) => void;
   },
 ) {
@@ -441,6 +442,26 @@ export function navigation(
       save(s);
       update();
     };
+    if (key === "comptoir" || key === "ferme-comptoir") {
+      const offer = orders(s, island).find((action) => action.id === key);
+      if (!offer || offer.reason) return;
+      const opening = key === "comptoir";
+      let signed = false;
+      controls.modal(
+        opening ? "Contrat de comptoir" : "Fermer le comptoir",
+        opening
+          ? r.lands[island].name + " · " + offer.cost + ".\n" + offer.detail
+          : "Le contrat s’arrête ici. La cargaison en mer est annulée s’il y en a une. Aucun remboursement, ni nouveau contrat.",
+        [[opening ? "Signer le contrat" : "Confirmer la fermeture", () => {
+          if (signed) return;
+          signed = true;
+          ($("close") as HTMLButtonElement).click();
+          commit();
+        }]],
+        "trade-confirmation",
+      );
+      return;
+    }
     const cancelledOffensive =
       key === "pact" &&
       r.ships.find(
@@ -688,10 +709,15 @@ export function navigation(
     } else if (k === "turning-point") {
       const match = replayPoint(s);
       if (!match || controls.leavePractice) return;
+      const opening = replayOpening(s, match);
       controls.modal(
         "Et si… ?",
-        "Reviens au moment où tu as décidé de fonder " + match.name +
-        ". Tu peux choisir un autre cap. Ton royaume reste intact : aucun changement de l’essai n’y sera enregistré.",
+        opening
+          ? "Au lieu de fonder " + match.name + ", garde tes cinq habitants et essaie " +
+            (opening.order === "aid-welcome" ? "une offrande de bienvenue à " : "un comptoir à ") +
+            opening.name + " (" + opening.cost + "). Ton royaume reste intact."
+          : "Reviens au moment où tu as décidé de fonder " + match.name +
+            ". Tu peux choisir un autre cap. Ton royaume reste intact : aucun changement de l’essai n’y sera enregistré.",
         [["Essayer cette bifurcation", () => {
           if (!controls.beginPractice())
             document.querySelector("#modal-description")!.textContent = "Impossible d’ouvrir l’essai. Royaume conservé.";
@@ -1133,6 +1159,13 @@ export function navigation(
       const outlook = battle && l.known ? resistance(l, r, battle) : undefined;
       const appui = outlook?.support ?? [];
       const actions = orders(s, selected);
+      // The first recognized shore is actionable even when its price cannot
+      // yet be paid: show the existing order and reason before passive details.
+      const firstFounding =
+        !battle && !zoom && s.level === 3 && !controls.leavePractice &&
+        r.landingPriority?.land === l.id
+          ? actions.find((a) => a.id === "settle")
+          : undefined;
       const colonyRaid = Boolean(
         l.id &&
         mine &&
@@ -1149,6 +1182,7 @@ export function navigation(
       const charterOption = colonyRaid && actions.find((a) => a.id === "sovereignty" && !a.reason);
       const keepOption = charterOption && actions.find((a) => a.id === "defend" && !a.reason);
       let colonyBrief = "";
+      let firstShoreIdentity = "";
       let appuiVoyages = "";
       let appuiForecast = "";
       if (
@@ -1175,7 +1209,7 @@ export function navigation(
         if (!battle) {
           const starting =
             l.owner === -1 ? foundingBuilding(l.kind) : undefined;
-          html +=
+          const islandIdentity =
             '<p style="color:' +
             color(l.owner) +
             '">' +
@@ -1185,6 +1219,8 @@ export function navigation(
                 ? "Inhabitée · <b>Sanctuaire bâti à la fondation</b>"
                 : owner + " · " + biomes[l.kind]) +
             "</p>";
+          if (firstFounding) firstShoreIdentity = islandIdentity;
+          else html += islandIdentity;
         }
         const receipt =
           recentTrade &&
@@ -1196,7 +1232,7 @@ export function navigation(
               "</p>"
             : "";
         if (l.id && !battle) {
-          const commerce = tradeReadout(r, l.id, s.level);
+          const commerce = tradeReadout(r, l.id, s.level, false);
           if (commerce) html += "<p>" + commerce + "</p>";
           html += receipt;
         }
@@ -1270,14 +1306,16 @@ export function navigation(
           html +=
             "<p>" +
             (!stats.routes
-              ? donor
-                ? "Explore les brumes ou fais une offrande à " +
-                  gods[donor.owner] +
-                  " (" +
-                  donor.name +
-                  ") pour recevoir une caisse au port."
-                : "Choisis une île sur la carte. Explore les brumes, puis fonde une colonie ou gagne la confiance d’un voisin."
-              : (tradeReadout(r) ?? "Routes commerciales · " + stats.routes)) +
+              ? r.comptoir
+                ? "Le comptoir n’est pas une route permanente."
+                : donor
+                  ? "Explore les brumes ou fais une offrande à " +
+                    gods[donor.owner] +
+                    " (" +
+                    donor.name +
+                    ") pour recevoir une caisse au port."
+                  : "Choisis une île sur la carte. Explore les brumes, puis fonde une colonie ou gagne la confiance d’un voisin."
+              : (tradeReadout(r, undefined, s.level, false) ?? "Routes commerciales · " + stats.routes)) +
             (r.peace > r.time
               ? "<br>Trêve · " + seconds(r.peace - r.time)
               : "") +
@@ -1449,15 +1487,46 @@ export function navigation(
                 : "Vue rapprochée") +
           "</button>"
         : "";
+      const concession = l.known ? comptoirReadout(r, l.id) : undefined;
+      const charterEntry = !battle && !zoom && s.level === 4 && !concession
+        ? actions.find((a) => a.id === "comptoir" &&
+            (!a.reason || a.reason.startsWith("Manque de ")))
+        : undefined;
+      const charterExit = !battle && !zoom
+        ? actions.find((a) => a.id === "ferme-comptoir" && !a.reason)
+        : undefined;
+      const terrace = !battle && cinderField(l);
+      const rain = zoom ? actions.find((a) => a.id === "cinder-rain") : undefined;
+      const fieldBrief = terrace && (zoom || terrace.ash)
+        ? '<div role="region" aria-labelledby="cinder-field-title" class="cinder-field" data-cindre data-state="' +
+          (terrace.ash ? "covered" : terrace.built < 1 ? "building" : "harvest") +
+          '"><div class="cinder-field-lead"><div><h3 id="cinder-field-title">' +
+          (terrace.ash ? "Champ enfoui" : terrace.built < 1 ? "Champ en chantier" : "Champ actif") +
+          '</h3>' + (rain ? '<small class="cinder-field-intent">Récoltes locales</small>' : '') + "</div>" +
+          (rain ? orderButton(rain) : "") + "</div><p>" +
+          (terrace.ash
+            ? zoom
+              ? "Une pluie ciblée retire la cendre. Les habitants reconstruiront le champ et reprendront les récoltes."
+              : "La cendre recouvre encore la terrasse. Visite l’île pour l’examiner."
+            : terrace.built < 1
+              ? "Les habitants reconstruisent le champ."
+              : "La terrasse produit de nouveau. La récolte reste sur l’île.") +
+          "</p></div>"
+        : "";
       html =
         (visit
-          ? '<div class="visit-heading">' + heading + zoomButton + "</div>"
+          ? '<div class="visit-heading' + (terrace ? ' cinder-visit-heading' : '') + '">' + heading + zoomButton + "</div>"
           : landHeading) +
+        (firstFounding ? firstShoreIdentity + orderButton(firstFounding) + zoomButton : "") +
+        (concession ? '<p class="income" data-action="comptoir-status" data-comptoir-status>' + concession + "</p>" : "") +
+        (charterEntry ? orderButton({ ...charterEntry, title: "Voir le contrat", detail: undefined }) : "") +
+        (charterExit ? orderButton({ ...charterExit, title: "Fermer le comptoir" }) : "") +
+        fieldBrief +
         colonyBrief +
         html;
       // Keep the paid founding choice above observation on short touch panels.
       const settle =
-        !battle && !zoom
+        !battle && !zoom && !firstFounding
           ? actions.find((a) => a.id === "settle" && !a.reason)
           : undefined;
       if (settle) {
@@ -1484,7 +1553,7 @@ export function navigation(
         html +=
           '<button data-action="suggest-exploration">Reconnaître une autre terre</button>';
       }
-      if (!zoom && !visit)
+      if (!zoom && !visit && !firstFounding)
         html = battle ? zoomButton + html : html + zoomButton;
       const census =
         !battle && l.known && l.owner >= 0 && zoom
@@ -1528,9 +1597,13 @@ export function navigation(
       for (const a of actions) {
         if (
           a.id.startsWith("reinforce-") ||
+          a.id === "comptoir" ||
+          a.id === "ferme-comptoir" ||
+          a.id === "cinder-rain" ||
           a === advisedAction ||
           a === charterOption ||
           a === keepOption ||
+          a === firstFounding ||
           a === settle
         )
           continue;
@@ -1578,7 +1651,9 @@ export function navigation(
         if (!old) panel.append(node);
         else if (
           old.tagName !== node.tagName ||
-          old.getAttribute("data-action") !== node.getAttribute("data-action")
+          old.getAttribute("data-action") !== node.getAttribute("data-action") ||
+          ((old.hasAttribute("data-cindre") || node.hasAttribute("data-cindre")) &&
+            old.getAttribute("data-state") !== node.getAttribute("data-state"))
         )
           old.replaceWith(node);
         else if (!old.isEqualNode(node)) {

@@ -2,6 +2,21 @@ import type { batch } from "./models.ts";
 
 type Put = ReturnType<typeof batch>["put"];
 
+const ease = (value: number) => {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
+};
+
+// A single toy-like lift through the line, timed from the real landing.
+export function boardingGuard(elapsed: number, column: number, reduced: boolean) {
+  if (elapsed < 0) return 0;
+  if (reduced) return 1;
+  const delay = column * 1.65;
+  const lift = ease((elapsed - delay) / 12);
+  const settle = ease((elapsed - 46 - delay) / 18);
+  return -0.75 + lift * (1.75 - 0.75 * settle);
+}
+
 export function boardingFigure(
   put: Put,
   x: number,
@@ -10,6 +25,7 @@ export function boardingFigure(
   color: number,
   stride: number,
   approaches: boolean,
+  guard = 0,
 ) {
   for (const leg of [-1, 1])
     put(
@@ -32,13 +48,14 @@ export function boardingFigure(
       "box",
       0xf0cd91,
       x - 0.09,
-      y + 0.131,
-      z + 0.142,
+      y + 0.131 + 0.115 * guard,
+      z + 0.142 - 0.020 * guard,
       0.18,
       0.273,
       0.048,
-      0.28,
-      -0.13,
+      0.28 - 0.14 * guard,
+      -0.13 + 0.12 * guard,
+      -0.54 * guard,
     );
   } else {
     put("pole", color, x, y + 0.08, z, 0.21, 0.2, 0.2);

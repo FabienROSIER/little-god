@@ -7,6 +7,11 @@ import { decorate, models } from "./models";
 import { effects, type DebrisStatus } from "./fx";
 import type { State, Person, Site } from "./sim";
 import { height, type Point } from "./world";
+import {
+  cameraLead,
+  constructionCamera,
+  type ConstructionCamera,
+} from "./construction-camera.ts";
 export function view(
   s: State,
   canvas: HTMLCanvasElement,
@@ -71,6 +76,10 @@ export function view(
     Math.max(l, Math.min(v, h));
   let overview = true,
     transition = false;
+  let constructionMove:
+    | { from: ConstructionCamera; end: ConstructionCamera; time: number }
+    | undefined;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let shadowDirty = true;
   let frozenShadow:
     | {
@@ -117,10 +126,7 @@ export function view(
   resize();
   window.addEventListener("resize", resize);
   document.addEventListener("visibilitychange", invalidateShadows);
-  matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
-    "change",
-    invalidateShadows,
-  );
+  reducedMotion.addEventListener("change", invalidateShadows);
   let shadowTimer = 0;
   renderer.shadowMap.autoUpdate = false;
   const ray = new T.Raycaster(),
@@ -151,7 +157,10 @@ export function view(
       dx = p.x - old.x,
       dy = p.z - old.z;
     if (Math.hypot(p.x - start.x, p.z - start.z) > 7) drag = true;
-    if (drag) transition = false;
+    if (drag) {
+      transition = false;
+      constructionMove = undefined;
+    }
     if (pointers.size === 2) {
       const other = [...pointers.values()].find((v) => v !== old)!;
       span = clamp(
@@ -251,6 +260,8 @@ export function view(
       )
     )
       return;
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "-", "+"].includes(e.key))
+      constructionMove = undefined;
     if (e.key === "ArrowLeft") angle += 0.14;
     if (e.key === "ArrowRight") angle -= 0.14;
     if (["ArrowUp", "ArrowDown", "-", "+"].includes(e.key)) {
@@ -263,12 +274,25 @@ export function view(
   });
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onwheel = (e) => {
+    constructionMove = undefined;
     overview = false;
     transition = false;
     e.preventDefault();
     span = clamp(span * Math.exp(e.deltaY * 0.0012), 4, 44);
   };
+  function viewConstruction(site: Site) {
+    const end = constructionCamera(s, site, angle, span, tilt);
+    transition = false;
+    overview = false;
+    if (reducedMotion.matches) {
+      constructionMove = undefined;
+      ({ x: cx, z: cz, tilt } = end);
+    } else {
+      constructionMove = { from: { x: cx, z: cz, tilt }, end, time: 0 };
+    }
+  }
   function home() {
+    constructionMove = undefined;
     overview = true;
     transition = false;
     cx = cz = 0;
@@ -352,16 +376,40 @@ export function view(
     }
     const aspect = innerWidth / innerHeight;
     if (transition) {
-      const blend = 1 - Math.exp(-7 * dt);
+      const blend = reducedMotion.matches ? 1 : 1 - Math.exp(-7 * dt);
       const goal = overview
         ? Math.max(23, 21 / aspect)
         : Math.max(7.5, 6.6 / aspect);
+      const goalTilt = overview ? 0.85 : 0.57,
+        goalZ = overview ? 0 : 1;
       span += (goal - span) * blend;
       angle += (0.05 - angle) * blend;
-      tilt += ((overview ? 0.85 : 0.57) - tilt) * blend;
+      tilt += (goalTilt - tilt) * blend;
       cx *= 1 - blend;
-      cz += ((overview ? 0 : 1) - cz) * blend;
-      if (Math.abs(span - goal) < 0.01) transition = false;
+      cz += (goalZ - cz) * blend;
+      // A focused worksite may already have the overview's zoom, not its pose.
+      if (Math.max(
+        Math.abs(span - goal), Math.abs(angle - 0.05),
+        Math.abs(tilt - goalTilt), Math.abs(cx), Math.abs(cz - goalZ),
+      ) < 0.01) {
+        span = goal;
+        angle = 0.05;
+        tilt = goalTilt;
+        cx = 0;
+        cz = goalZ;
+        transition = false;
+      }
+    }
+    if (constructionMove) {
+      const { from, end } = constructionMove;
+      const progress = reducedMotion.matches
+        ? 1
+        : Math.min(1, (constructionMove.time += dt) / 0.28);
+      const mix = progress * progress * (3 - 2 * progress);
+      cx = from.x + (end.x - from.x) * mix;
+      cz = from.z + (end.z - from.z) * mix;
+      tilt = from.tilt + (end.tilt - from.tilt) * mix;
+      if (progress === 1) constructionMove = undefined;
     }
     if (!paused) clock += dt;
     const wide = aspect > 1.13;
@@ -380,12 +428,12 @@ export function view(
         ? 0
         : title
           ? offset * Math.cos(a)
-          : cx + Math.sin(a) * size * 0.064,
+          : cx + Math.sin(a) * size * cameraLead,
       z = fixed
         ? 1.75
         : title
           ? -offset * Math.sin(a) + (wide ? 0 : 4)
-          : cz + Math.cos(a) * size * 0.064;
+          : cz + Math.cos(a) * size * cameraLead;
     camera.position.set(
       x + Math.sin(a) * Math.cos(b) * 46,
       46 * Math.sin(b),
@@ -398,7 +446,7 @@ export function view(
     camera.bottom = -size / 2;
     camera.updateProjectionMatrix();
     const day = snow ? 0.48 : run ? 0.38 : title ? 1 : sunlight(s.t);
-    lightCycle(sun, hemi, day);
+    lightCycle(sun, hemi, day, !title && !fixed && !world.sites.some((site) => site.fire > 0));
     hearth.intensity = (1 - day) * (14 + Math.sin(clock * 4));
     water.uniforms.time.value = clock;
     water.uniforms.light.value = day;
@@ -455,7 +503,9 @@ export function view(
     home,
     quality,
     invalidateShadows,
+    viewConstruction,
     toggle: () => {
+      constructionMove = undefined;
       angle = Math.atan2(Math.sin(angle), Math.cos(angle));
       overview = !overview;
       transition = true;

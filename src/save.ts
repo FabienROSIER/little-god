@@ -2,6 +2,7 @@ import {
   colonyRecoveryStock,
   isVictoryPath,
   sanitizeLandingPriority,
+  sanitizeComptoir,
   sanitizeSovereignty,
   SUPPORT_CREW,
   upgradeSavedChart,
@@ -57,6 +58,7 @@ export function decodeCampaignSnapshot(raw: string | null): State | null {
       if (!isVictoryPath(s.realm.goalPath)) delete s.realm.goalPath;
       upgradeSavedChart(s.realm, s.seed);
       sanitizeLandingPriority(s.realm);
+      sanitizeComptoir(s, s.realm);
       sanitizeSovereignty(s, s.realm);
       for (const l of s.realm.lands) {
         if (

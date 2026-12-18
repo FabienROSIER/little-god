@@ -1,18 +1,49 @@
-import { cargo, type Land, type Realm } from "./realm.ts";
+import { cargo, comptoirStatus, type Land, type Realm } from "./realm.ts";
 
 const availableRoute = (r: Realm, land: Land) =>
   land.known &&
   land.route &&
   (land.owner === 0 || r.pacts.includes(land.owner));
 
+/** Charter channel, not a regular route, including while Auréa has none. */
+export function comptoirReadout(r: Realm, islandId?: number) {
+  const status = comptoirStatus(r,islandId);
+  if (!status) {
+    const ended = r.comptoirClosure;
+    const host = ended && (!islandId || islandId === ended.land) && r.lands[ended.land];
+    if (!host || !host.known || !ended) return;
+    const reasons = {
+      finished: "Contrat terminé",
+      cancelled: "Fermé par ton royaume",
+      raid: "Interrompu : Port menacé par un raid",
+      hostilities: "Interrompu : Hostilités avec le port",
+      trust: "Interrompu : Moins de 60 % d’influence",
+      port: "Interrompu : Conditions du port changées",
+    };
+    return "Comptoir · " + host.name + " · " + reasons[ended.reason] +
+      (ended.lostCargo ? " · Cargaison annulée." : ".");
+  }
+  const title = "Comptoir · " + status.host.name;
+  if (status.reason) return title + " · Interrompu : " + status.reason;
+  const delay = (target: number) =>
+    Math.max(0, Math.ceil((target - r.time)/10)) + " s de jeu";
+  if (!status.next) return title + " · Dernière caisse arrivée · Fermeture imminente";
+  return title + " · Prochaine caisse : " + cargo[status.host.kind] + " dans " +
+    delay(status.next) + " · " + status.left +
+    (status.left===1 ? " caisse" : " caisses") + " au plus · Fin dans " + delay(status.last);
+}
+
 /** Without an island id, only reports a pending shipment to the capital. */
 export function tradeReadout(
   r: Realm,
   islandId?: number,
   villageLevel?: number,
+  includeComptoir = true,
 ): string | undefined {
   const island = islandId === undefined ? undefined : r.lands[islandId];
   if (islandId !== undefined && !island?.known) return;
+  const licence = includeComptoir && comptoirReadout(r,islandId);
+  if (licence) return licence;
 
   let next: { port: Land; receivedAt: number } | undefined;
   for (const fleet of r.ships) {
