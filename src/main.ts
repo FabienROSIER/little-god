@@ -1231,7 +1231,12 @@ function frame(now: number) {
     while (acc >= 0.1) {
       tick(s, atSea ? undefined : burst);
       const arrived = settleVillageReturn(s);
-      advance(s, onTrade, atSea ? atlas.receiveBattleOutcome : undefined);
+      advance(
+        s,
+        onTrade,
+        atSea ? atlas.receiveBattleOutcome : undefined,
+        atSea ? atlas.receiveDiscovery : undefined,
+      );
       if (arrived) {
         villageReturned = true;
         say("Quatre arrivants au village");

@@ -698,6 +698,7 @@ export function models(scene: T.Object3D) {
     limestoneFlank = false,
     votiveBelfry = false,
     prairieMill = false,
+    basaltFlank = false,
   ) => {
     windmill += (t - last) * ((s.surge ?? 0) > s.t ? 4 : 0.84);
     last = t;
@@ -785,6 +786,12 @@ export function models(scene: T.Object3D) {
         }
       } else if (kind === "Roche") {
         if (stock < 1) return;
+        if (basaltFlank && !miniature) {
+          // Cool basalt columns replace the two visible meshes of a real deposit.
+          add("pole", 0x666270, x - 0.13, y + 0.4, z, 0.55, 0.88, 0.54, i * 0.41, 0.06);
+          add("pole", 0x898181, x + 0.24, y + 0.24, z - 0.13, 0.48, 0.54, 0.47, i * 0.41, -0.07);
+          return;
+        }
         if (limestoneFlank && x < 0) {
           // Falaises already puts its real rock deposits on the western flank.
           // Keep the two existing instances, but shape them as exposed strata.

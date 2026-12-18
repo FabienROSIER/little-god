@@ -132,6 +132,22 @@
   background: none;
   box-shadow: none;
 }
+#info .visit-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#info .visit-heading h2 {
+  margin: 0;
+}
+#info .visit-heading button[data-action="zoom"] {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 9px;
+}
 #info button:disabled {
   opacity: 0.6;
   cursor: default;
@@ -184,6 +200,14 @@
   content: "";
   position: absolute;
   inset: -40px -6px -4px;
+}
+/* Announce the discovery once, not the changing ETA or dispatch countdown. */
+#discovery-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 #atlas #dispatch {
   bottom: var(--low);

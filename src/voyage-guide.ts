@@ -1,4 +1,4 @@
-import type { Fleet, Realm } from "./realm.ts";
+import type { ExplorationDiscovery, Fleet, Realm } from "./realm.ts";
 
 export const UNKNOWN_VOYAGE = "Expédition en mer · Île voilée";
 
@@ -59,4 +59,18 @@ export function voyageDashes(start: number, end: number, progress: number) {
       passed: u <= progress,
     };
   });
+}
+
+
+/** Override the passive journal or the departure this discovery actually completed. */
+export function discoveryAnnouncement(
+  discovery: ExplorationDiscovery,
+  priority: boolean,
+  order: { key: string; island: number } | undefined,
+) {
+  if (
+    !priority &&
+    (!order || (order.key === "explore" && order.island === discovery.id))
+  )
+    return discovery.entry;
 }

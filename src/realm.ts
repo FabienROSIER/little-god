@@ -685,12 +685,15 @@ function route(r: Realm, s: State, l: Land): TradeReceipt {
   return { from: l.id, name: l.name, food, wood, stone, glory, gold };
 }
 type ObserveBattleOutcome = (entry: string) => void;
+export type ExplorationDiscovery = Readonly<{ id: number; entry: string }>;
+type ObserveExploration = (discovery: ExplorationDiscovery) => void;
 function settle(
   s: State,
   r: Realm,
   f: Fleet,
   onTrade?: ObserveTrade,
   onBattle?: ObserveBattleOutcome,
+  onExploration?: ObserveExploration,
 ) {
   const l = r.lands[f.to],
     name = l.name;
@@ -716,8 +719,11 @@ function settle(
     return;
   }
   if (f.mission === "explore") {
+    if (l.known) return;
     l.known = true;
-    news(r, name + " découverte · " + biomes[l.kind]);
+    const entry = name + " découverte · " + biomes[l.kind];
+    news(r, entry);
+    if (f.god === 0) onExploration?.({ id: l.id, entry });
     return;
   }
   if (f.mission === "trade") {
@@ -900,6 +906,7 @@ export function advance(
   s: State,
   onTrade?: ObserveTrade,
   onBattle?: ObserveBattleOutcome,
+  onExploration?: ObserveExploration,
 ) {
   const r = s.realm;
   if (!r) return;
@@ -913,7 +920,7 @@ export function advance(
           turnSupport(r, f);
       }
     for (const f of r.ships)
-      if (r.time >= f.end) settle(s, r, f, onTrade, onBattle);
+      if (r.time >= f.end) settle(s, r, f, onTrade, onBattle, onExploration);
     r.ships = r.ships.filter((f) => r.time < f.end);
     progress(s, r);
     if (r.time >= r.next) rivalTurn(s, r);
