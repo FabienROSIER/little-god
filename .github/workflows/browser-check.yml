@@ -1,0 +1,75 @@
+name: Check a Little God browser shard
+on:
+  workflow_call:
+    inputs:
+      shard:
+        required: true
+        type: number
+      dist_hash:
+        required: true
+        type: string
+    outputs:
+      proof:
+        value: ${{ jobs.shard.outputs.proof }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      proof: ${{ steps.proof.outputs.proof }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: little-god-dist-${{ github.run_id }}
+          path: ${{ runner.temp }}
+          # The REST path names the original run, not the current attempt.
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+      - name: Restore and verify the site from prepare
+        env:
+          DIST_HASH: ${{ inputs.dist_hash }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          archive="$RUNNER_TEMP/little-god-dist.tar"
+          printf '%s  %s\n' "$DIST_HASH" "$archive" | sha256sum --strict -c -
+          mkdir dist
+          tar -xf "$archive" -C dist
+      - run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        env:
+          SHARD: ${{ inputs.shard }}
+          PUBLIC_URL: ''
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/little-god-result.json
+        run: npm run e2e -- --shard="$SHARD/2" --workers=1 --retries=0 --forbid-only --reporter=dot,json
+      - name: Attest the real results and that dist stayed byte-identical
+        id: proof
+        env:
+          SHARD: ${{ inputs.shard }}
+          DIST_HASH: ${{ inputs.dist_hash }}
+        run: |
+          digest=$(tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --hard-dereference -C dist -cf - . | sha256sum)
+          test "${digest%% *}" = "$DIST_HASH"
+          node .github/scripts/verify-e2e.mjs shard "$RUNNER_TEMP/little-god-result.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-${{ github.run_id }}-a${{ github.run_attempt }}-s${{ inputs.shard }}
+          path: |
+            captures/
+            test-results/
+            ${{ runner.temp }}/little-god-result.json
+            ${{ runner.temp }}/little-god-result.json
+          if-no-files-found: ignore
