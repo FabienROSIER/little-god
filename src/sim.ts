@@ -32,6 +32,8 @@ export type Site = Point & {
   stock: number;
   fire: number;
   ruinsUntil?: number;
+  cinder?: true;
+  ash?: true;
   built: number;
   tier: number;
 };
@@ -280,7 +282,9 @@ export function effect(s: State, i: number, q: Point) {
   const near = wind
     ? []
     : s.sites.filter(
-        (b) => b.stock >= 0 && dist(b, q) < (i === 5 ? METEOR_AREA : SITE_AREA),
+        (b) =>
+          (b.stock >= 0 || (i === 0 && b.cinder && b.ash)) &&
+          dist(b, q) < (i === 5 ? METEOR_AREA : SITE_AREA),
       );
   const fires = near.filter((b) => b.fire);
   const before = s.sites.length;
@@ -303,7 +307,13 @@ export function effect(s: State, i: number, q: Point) {
     if (i === 2) s.food = Math.min(70 + s.level * 70, s.food + 18);
   }
   for (const b of near) {
-    if (i === 0) b.fire = 0;
+    if (i === 0) {
+      b.fire = 0;
+      if (b.cinder && b.ash) {
+        delete b.ash;
+        b.kind = "Champ";
+      }
+    }
     if (i <= 1 && b.stock >= 0) b.stock = Math.min(15, b.stock + 5);
     if (
       i === 4 &&
@@ -455,7 +465,7 @@ export function cast(s: State, i: number, q: Point) {
 }
 const house = (b: Site) => ["Maison", "Champ", "Sanctuaire"].includes(b.kind);
 const unavailable = (b: Site, time: number) =>
-  b.fire || (b.ruinsUntil ?? 0) > time || (!house(b) && b.stock < 1);
+  b.ash || b.fire || (b.ruinsUntil ?? 0) > time || (!house(b) && b.stock < 1);
 
 function preferredDeposit(s: State): Kind | undefined {
   const order = activeHarvestPriority(s);

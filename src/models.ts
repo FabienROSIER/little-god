@@ -701,6 +701,21 @@ export function models(scene: T.Object3D) {
     s.sites.forEach((v, i) => {
       let { x, z, kind, stock, tier } = v;
       let y = height(s.seed, x, z);
+      if (v.cinder && v.ash) {
+        // Low, matte, broken furrows: a visibly inert plot before the rain.
+        for (let row = -1; row <= 1; row++) {
+          const u = x + row * 0.53;
+          for (let j = -2; j <= 2; j++) {
+            const w = z + j * 0.39;
+            const y = height(s.seed, u, w);
+            add(
+              "stone", (row + j) % 2 ? 0x383947 : 0x746570,
+              u, y + 0.09, w, 0.46, 0.15, 0.53, 0.13 * (row - j),
+            );
+          }
+        }
+        return;
+      }
       if ((v.ruinsUntil ?? 0) > s.t && !v.fire) {
         for (let j = 0; j < 12; j++)
           add(

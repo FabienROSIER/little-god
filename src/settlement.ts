@@ -7,6 +7,7 @@ import {
   type Kind,
 } from "./sim.ts";
 import type { Land, Realm } from "./realm.ts";
+import { height } from "./world.ts";
 
 export function localSeed(seed: number, id: number) {
   return (seed + 7919 * id) >>> 0;
@@ -60,7 +61,7 @@ export function settlement(seed: number, l: Land, founders?: Person[]) {
   if (l.pop >= 18 || starting === "Sanctuaire") build("Sanctuaire", -5, 1.8);
   // Every biome must support food gathering and house construction.
   for (const [i, kind] of (["Verger", "Arbre", "Roche"] as const).entries()) {
-    if (!s.sites.some((v) => v.kind === kind))
+    if (!s.sites.some((v) => v.kind === kind && !v.cinder))
       s.sites.push({
         kind,
         x: -4 + i * 4,
@@ -84,8 +85,43 @@ export function settlement(seed: number, l: Land, founders?: Person[]) {
   return s;
 }
 
+export function cinderField(l: Land) {
+  if (l.kind === 5 && l.known && l.owner >= 0)
+    return l.town?.sites.find((site) => site.cinder === true);
+}
 export function townFor(seed: number, l: Land) {
-  return (l.town ??= settlement(localSeed(seed, l.id), l));
+  const town = (l.town ??= settlement(localSeed(seed, l.id), l));
+  if (l.kind === 5 && l.known && l.owner >= 0 && !cinderField(l)) {
+    // An old terrace, independent of the settlement's ordinary farm and lots.
+    const corners = [
+      [-4.6, 2.4], [-4.6, -1.7], [5.1, -2.1], [-3.4, 5.25], [3.3, 5.4],
+      [5.6, 4], [-5.7, 0.1], [6.1, 0], [1, -4.5], [-2, -4.2],
+      [3.6, -3.4], [-4.7, -4], [-6.6, -2.4], [6.6, 2.1],
+    ];
+    const fits = ([x, z]: number[]) =>
+      height(town.seed, x, z) > 0.45 &&
+      town.sites.every((b) => Math.hypot(b.x - x, b.z - z) > 1.65) &&
+      lots.every(([hx, hz]) => Math.hypot(hx - x, hz - z) > 1.65) &&
+      Math.hypot(x - 5, z - 2.6) > 1.65 &&
+      Math.hypot(x + 5, z - 1.8) > 1.65;
+    let site = corners.find(fits);
+    if (!site) {
+      // Dense vegetation can hide the authored spots. Prefer the nearest open
+      // terrace rather than erasing a live resource or overlapping a future lot.
+      for (let radius = 3.5; radius <= 7 && !site; radius += 0.5)
+        for (let i = 0; i < 48 && !site; i++) {
+          const angle = (i / 48) * 2 * Math.PI;
+          const point = [radius * Math.cos(angle), radius * Math.sin(angle)];
+          if (fits(point)) site = point;
+        }
+    }
+    if (site)
+      town.sites.push({
+        x: site[0], z: site[1], kind: "Roche", stock: -1,
+        built: 0.14, fire: 0, tier: 1, ash: true, cinder: true,
+      });
+  }
+  return town;
 }
 export function localLife(seed: number, r: Realm) {
   // Stagger the islands. Each resident advances five times per simulated second.
@@ -173,7 +209,7 @@ export function developTown(seed: number, l: Land) {
     [10, "Champ", 5, 2.6],
     [18, "Sanctuaire", -5, 1.8],
   ] as const)
-    if (l.pop >= minimum && !s.sites.some((v) => v.kind === kind))
+    if (l.pop >= minimum && !s.sites.some((v) => v.kind === kind && !v.cinder))
       s.sites.push({ x, z, kind, stock: -1, fire: 0, tier: 1, built: 0.06 });
   return birth;
 }
