@@ -20,6 +20,7 @@ import {
   activeHarvestPriority,
   prioritizeHarvest,
   canChooseVillagePlan,
+  housingPopulationWait,
   chooseVillagePlan,
   windPlan,
   type HarvestMaterial,
@@ -441,6 +442,7 @@ const stoneQuantity = (count: number) =>
 function openVillage() {
   const builder = worksInProgress();
   const gap = constructionGap();
+  const population = housingPopulationWait(s);
   const missing = [
     gap.wood ? gap.wood + " bois" : "",
     gap.stone ? stoneQuantity(gap.stone) : "",
@@ -449,7 +451,10 @@ function openVillage() {
     ? "Manque pour un chantier : " +
       missing.join(" et ") +
       ". La végétation fait pousser des arbres ; les habitants récoltent les pierres."
-    : "Un chantier démarre quand les ressources et les besoins du village le permettent.";
+    : population
+      ? "Nouvelle maison · En attente de population : " +
+        population.people + " / " + population.required + " habitants."
+      : "Un chantier démarre quand les ressources et les besoins du village le permettent.";
   const wish = request(s);
   const planAvailable = canChooseVillagePlan(s);
   const harborFirst = s.harborFirst === true;
