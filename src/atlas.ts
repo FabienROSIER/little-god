@@ -943,6 +943,11 @@ export function navigation(
               : "Vue rapprochée") +
           "</button>"
         : "";
+      // Keep the paid founding choice above observation on short touch panels.
+      const settle = !battle && !zoom
+        ? actions.find((a) => a.id === "settle" && !a.reason)
+        : undefined;
+      if (settle) html += orderButton(settle);
       if (!zoom) html = battle ? zoomButton + html : html + zoomButton;
       if (!battle && l.known && l.owner >= 0 && zoom)
         html += '<button data-action="census">Voir les habitants</button>';
@@ -966,21 +971,24 @@ export function navigation(
           a.id.startsWith("reinforce-") &&
           !appui.some((f) => a.id === "reinforce-" + f.detachment?.home),
       );
-      if (support.length || appui.length)
+      const hasSupport = support.length > 0 || appui.length > 0;
+      if (hasSupport)
         html =
-          '<h3 class="appui-heading' +
+          '<div class="appui-header' +
           (support.length === 1 ? " appui-only" : "") +
-          '">Appui naval</h3>' +
+          '"><h3>Appui naval</h3>' +
+          (zoom ? zoomButton : "") +
+          "</div>" +
           support.map(orderButton).join("") +
           appuiForecast +
           appuiVoyages +
           '<p class="income">Pacte rompu ou port perdu : le renfort se replie.</p>' +
           html;
       for (const a of actions)
-        if (!a.id.startsWith("reinforce-") && a !== advisedAction)
+        if (!a.id.startsWith("reinforce-") && a !== advisedAction && a !== settle)
           html += orderButton(a);
       // The island pins are hidden in close-up; expose the return before details.
-      if (zoom) html = zoomButton + html;
+      if (zoom && !hasSupport) html = zoomButton + html;
     }
     if (html !== last) {
       const top =
@@ -1008,7 +1016,8 @@ export function navigation(
             old.disabled = node.disabled;
           old.className = node.className;
           old.setAttribute("style", node.getAttribute("style") ?? "");
-          old.innerHTML = node.innerHTML;
+          // A layout-only change must not recreate a focused nested control.
+          if (old.innerHTML !== node.innerHTML) old.innerHTML = node.innerHTML;
         }
       });
       while (panel.children.length > nodes.length)
