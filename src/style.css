@@ -145,11 +145,16 @@ header {
   place-content: center;
   justify-items: center;
   gap: 2px;
-  min-inline-size: 82px;
+  min-inline-size: 127px;
   block-size: 44px;
-  padding-block: 4px;
+  padding: 3px 6px;
+  line-height: 1;
   white-space: nowrap;
 }
+#village > span, #village > small {
+  font: 700 11px/1.05 system-ui, sans-serif;
+}
+#village > small { color: #fff3d4; }
 #village[data-construction]::after {
   content: "En chantier";
   color: #ffe8ad;

@@ -1,3 +1,4 @@
+import { chooseTrackedGoal, seaGoal } from "./campaign-goals";
 import { nextAscension, type AscensionMap } from "./ascension";
 import {
   activeOffensive,
@@ -35,6 +36,7 @@ import {
   realm,
   temper,
   totals,
+  victoryPaths,
   warning,
   type Order,
   type Realm,
@@ -44,7 +46,7 @@ import {
 import { chart } from "./seascape";
 import type { view } from "./view";
 import { create, type State } from "./sim";
-import { save } from "./save";
+import { campaignChangedElsewhere, save } from "./save";
 import { replayPoint, takeOrder, type TurningPoint } from "./turning-point";
 import { tone } from "./audio";
 
@@ -132,6 +134,7 @@ export function navigation(
     panel = $("info"),
     tags: HTMLButtonElement[] = [];
   const active = () => !atlas.hidden;
+  let goalSaveWarning = "";
   $("balance").onclick = () => {
     if (!active() || !s.realm) return;
     const [people, food, wood, stone, gold, energy, fervor] = atlasBalances(
@@ -560,6 +563,38 @@ export function navigation(
       if (diplomaticTruceAdvice(s)) click("peace", 0);
       return;
     }
+    if (tab === "realm" && s.level >= 5 && /^track-[0-4]$/.test(k)) {
+      const path = victoryPaths[Number(k.slice(6))];
+      const saved = chooseTrackedGoal(s, path, controls.leavePractice
+        ? undefined
+        : (campaign) => save(campaign, { keepTurningPoint: true }));
+      goalSaveWarning = saved
+        ? ""
+        : campaignChangedElsewhere()
+          ? "Objectif inchangé. Recharge pour reprendre la dernière partie enregistrée."
+          : "Objectif inchangé. Vérifie le stockage local, puis réessaie.";
+      panel.scrollTop = 0;
+      update();
+      const destination = panel.querySelector<HTMLElement>(goalSaveWarning
+        ? "[data-goal-save-warning]"
+        : "[data-campaign-goal] h3");
+      if (destination) {
+        if (e.detail === 0) {
+          destination.tabIndex = -1;
+          destination.focus({ preventScroll: true });
+        }
+        destination.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      return;
+    }
+    if (k === "cap-target" && tab === "realm") {
+      const current = seaGoal(s);
+      if (current?.target !== undefined) {
+        select(current.target);
+        if (e.detail === 0) tags[current.target]?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (k === "suggest-exploration") {
       const fromFaithReport = tab === "realm";
       const fromPortKeyboard = tab === "land" && e.detail === 0;
@@ -756,10 +791,23 @@ export function navigation(
       mine = l.owner === 0,
       pact = r.pacts.includes(l.owner);
     const stats = totals(r);
-    $("report").textContent =
-      (r.rank > 5 ? ranks[r.rank - 6] : "Royaume") +
-      " ✦ " +
+    const cap = seaGoal(s);
+    const rank = (r.rank > 5 ? ranks[r.rank - 6] : "Royaume") + " ✦ " +
       (s.level < 5 ? s.level : r.rank);
+    if (report.dataset.rank !== rank || report.dataset.cap !== cap?.short) {
+      const title = document.createElement("span");
+      title.textContent = rank;
+      const goal = document.createElement("small");
+      goal.textContent = cap?.short ?? "";
+      report.replaceChildren(title, goal);
+      report.dataset.rank = rank;
+      report.dataset.cap = cap?.short ?? "";
+    }
+    const reportLabel = rank + (cap
+      ? " · " + (cap.title.startsWith("Objectif suivi :") ? cap.title : "Objectif : " + cap.title)
+      : "");
+    if (report.getAttribute("aria-label") !== reportLabel)
+      report.setAttribute("aria-label", reportLabel);
     $("seaSpeed").textContent = "×" + controls.speed();
 
     const values = atlasBalances(s, r);
@@ -906,6 +954,11 @@ export function navigation(
           orderButton({ ...truce.action, id: "diplomatic-truce" }) +
           "</div>";
       }
+      if (cap)
+        html +=
+          '<div class="campaign-goal" data-campaign-goal><h3>' + cap.title + '</h3><p>' + cap.detail + '</p>' +
+          (goalSaveWarning ? '<p role="status" data-goal-save-warning>' + goalSaveWarning + '</p>' : '') +
+          (cap.cta ? '<button data-action="cap-target">' + cap.cta + '</button>' : '') + '</div>';
       html +=
         "<p>" +
         r.lands
@@ -916,18 +969,10 @@ export function navigation(
         (stats.colonies === 1 ? " île contrôlée · " : " îles contrôlées · ") +
         stats.allies +
         (stats.allies === 1 ? " île alliée</p>" : " îles alliées</p>");
-      html +=
-        "<p>" +
-        (s.level < 4
-          ? "Prochain jalon : niveau 4 pour ouvrir les routes commerciales."
-          : s.level < 5
-            ? "Prochain jalon : niveau 5 pour développer ton royaume."
-            : r.rank < 10
-              ? "Prochain rang · " +
-                (r.rank - 3) +
-                " îles contrôlées ou alliées."
-              : "Panthéon atteint") +
-        "</p>";
+      if (s.level >= 5)
+        html += "<p>" + (r.rank < 10
+          ? "Prochain rang · " + (r.rank - 3) + " îles contrôlées ou alliées."
+          : "Panthéon atteint") + "</p>";
       if (r.victories.length && !controls.leavePractice) {
         html += '<button data-action="ascend">Ascension</button>';
         if (showTurningPoint())
@@ -990,8 +1035,9 @@ export function navigation(
       html +=
         '<ul class="victory-paths" aria-label="Progression des victoires">' +
         paths
-          .map(([name, count, help, actual]) => {
+          .map(([name, count, help, actual], index) => {
             const earned = r.victories.includes(name);
+            const tracking = s.level >= 5 && r.goalPath === name;
             return (
               "<li><strong>" +
               name +
@@ -1002,6 +1048,10 @@ export function navigation(
               (!earned && help ? "<small>" + help + "</small>" : "") +
               (!earned && name === "Foi" && faithExplorationTarget()
                 ? '<button data-action="suggest-exploration">Repérer une terre inconnue</button>'
+                : "") +
+              (s.level >= 5 && (!earned || tracking)
+                ? '<button data-action="track-' + index + '" aria-pressed="' + tracking + '">' +
+                  (tracking ? "Ne plus suivre " : "Suivre ") + name + "</button>"
                 : "") +
               "</li>"
             );

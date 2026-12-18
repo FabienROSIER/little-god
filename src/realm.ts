@@ -113,7 +113,12 @@ export type Fleet = {
   strength: number;
   boost: number;
 };
+export const victoryPaths = ["Territoire", "Foi", "Diplomatie", "Commerce", "Divinité"] as const;
+export type VictoryPath = (typeof victoryPaths)[number];
+export const isVictoryPath = (value: unknown): value is VictoryPath =>
+  victoryPaths.some((path) => path === value);
 export type Realm = {
+  goalPath?: VictoryPath;
   war: boolean;
   time: number;
   rng: number;
@@ -277,6 +282,8 @@ export function upgradeSavedChart(r: Realm, seed: number) {
 }
 
 const initiallyKnown = (id: number) => [0, 1, 3, 5].includes(id);
+export const hasFirstReconnaissance = (r: Realm) =>
+  r.lands.some((port) => port.known && !initiallyKnown(port.id));
 
 export function generate(seed: number, legacy = 0): Realm {
   const r: Realm = {
@@ -428,7 +435,7 @@ function foundingBlock(s: State, r: Realm, busy: boolean) {
       r.ships.some((fleet) => fleet.god === 0 && fleet.mission === "colonize"))
   )
     return "Autres colonies au niveau 4";
-  if (s.level === 3 && !r.lands.some((port) => port.known && !initiallyKnown(port.id)))
+  if (s.level === 3 && !hasFirstReconnaissance(r))
     return "Première reconnaissance nécessaire";
   return s.people.length < 12 ? "12 habitants requis" : "";
 }
@@ -861,7 +868,7 @@ function progress(s: State, r: Realm) {
     r.rank = target;
     news(r, "Niveau " + r.rank + " · " + ranks[r.rank - 6]);
   }
-  const victories: [string, boolean][] = [
+  const victories: [VictoryPath, boolean][] = [
     ["Territoire", colonies >= r.lands.length * 0.8],
     [
       "Foi",
@@ -1305,6 +1312,7 @@ export type Order = {
   cost: string;
   reason: string;
   detail?: string;
+  resourceGap?: readonly string[];
   supportPreview?: () => ReturnType<typeof closestOffensiveSupport>;
   execute: () => string;
 };
@@ -1336,19 +1344,20 @@ export function orders(s: State, id: number) {
     const coins = Object.keys(price) as (keyof Price)[];
     const cost =
       localCost ?? coins.map((k) => price[k] + " " + costNames[k]).join(" · ");
-    for (const k of coins)
-      if (
-        (k === "gold" ? r.gold : k === "glory" ? s.glory - 85 : s[k]) <
-          price[k]! &&
-        !reason
-      )
-        reason =
-          k === "glory" ? "Conserver 85 ferveur" : "Manque de " + costNames[k];
+    const resourceGap: string[] = [];
+    for (const k of coins) {
+      const have = k === "gold" ? r.gold : k === "glory" ? Math.max(0, s.glory - 85) : s[k];
+      const deficit = Math.ceil(price[k]! - have);
+      if (deficit <= 0) continue;
+      resourceGap.push(deficit + " " + (k === "stone" && deficit === 1 ? "pierre" : costNames[k]));
+      if (!reason) reason = k === "glory" ? "Conserver 85 ferveur" : "Manque de " + costNames[k];
+    }
     const item: Order = {
       id: key,
       title,
       cost,
       reason,
+      ...(resourceGap.length ? {resourceGap} : {}),
       execute: () => {
         if (reason) return reason;
         for (const k of coins)
@@ -1871,9 +1880,7 @@ export function validRealm(r: Realm) {
       r.history.every((m) => typeof m === "string") &&
       r.energy.length === gods.length &&
       r.energy.every(Number.isFinite) &&
-      r.victories.every((v) =>
-        ["Territoire", "Foi", "Diplomatie", "Commerce", "Divinité"].includes(v),
-      )
+      r.victories.every(isVictoryPath)
     );
   } catch {
     return false;
