@@ -187,9 +187,10 @@
 }
 #atlas #dispatch {
   bottom: var(--low);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  padding-block: 3px;
   background: #08263ddb;
 }
 #atlas .danger,

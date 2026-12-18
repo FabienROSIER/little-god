@@ -139,16 +139,18 @@ export function apparitions(scene: Scene, seed: number) {
           z = 5.3 + Math.abs(i - 2.5) * 0.13;
         const y = height(seed, x, z);
         const lit = i < run.mirrors.echoes;
+        // Make the earned rune legible at the phone camera without adding flash or particles.
+        const width = lit ? 0.35 : 0.17;
         add("stone", 0x54456a, x, y + 0.14, z, 0.34, 0.23, 0.34, 0.78);
         add(
           "light",
           lit ? 0xffd982 : 0x8e72b8,
           x,
-          y + 0.4,
+          y + (lit ? 0.47 : 0.4),
           z,
-          0.17,
-          lit ? 0.52 : 0.2,
-          0.17,
+          width,
+          lit ? 0.72 : 0.2,
+          width,
         );
       }
     }

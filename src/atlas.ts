@@ -68,6 +68,7 @@ export function navigation(
   s: State,
   game: ReturnType<typeof view>,
   controls: {
+    replaceWorld: (next: State) => boolean;
     pause: () => boolean;
     speed: () => number;
     toggle: () => void;
@@ -328,12 +329,7 @@ export function navigation(
                 crypto.getRandomValues(new Uint32Array(1))[0],
               );
               next.legacy = legacy;
-              if (save(next)) {
-                Object.assign(s, next);
-                delete s.realm;
-                location.hash = "nouvelle";
-                location.reload();
-              } else
+              if (!controls.replaceWorld(next))
                 document.querySelector("article")!.textContent =
                   "Sauvegarde impossible. Partie conservée.";
             },

@@ -18,7 +18,7 @@ function firstBlessingPrayer() {
   return village;
 }
 
-async function tapShown(page, button) {
+async function shownCenter(button) {
   const box = await button.boundingBox();
   expect(box).not.toBeNull();
   const x = Math.round(box.x + box.width / 2);
@@ -29,7 +29,11 @@ async function tapShown(page, button) {
       [x, y],
     ),
   ).toBe(true);
-  await page.touchscreen.tap(x, y);
+  return [x, y];
+}
+
+async function tapShown(page, button) {
+  await page.touchscreen.tap(...(await shownCenter(button)));
 }
 
 // The saved builders are gathered by the unfinished house at x≈3.8,z≈0.4.
@@ -81,6 +85,12 @@ for (const [view, width, height, target] of [
         name: "Préparer la bénédiction",
         exact: true,
       });
+      if (view === "paysage") {
+        // A short landscape viewport must not tuck the action under the scroll.
+        await page.setViewportSize({ width: 568, height: 320 });
+        await shownCenter(prepare);
+        await page.setViewportSize({ width, height });
+      }
       await tapShown(page, prepare);
       await expect(dialog).toBeHidden();
       await expect(page.locator("#energy b")).toContainText("100 / 100");

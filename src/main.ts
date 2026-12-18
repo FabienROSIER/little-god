@@ -25,6 +25,7 @@ import {
   type HarvestMaterial,
   type Site,
   type Person,
+  type State,
 } from "./sim";
 import { dist, height, type Point } from "./world";
 import { view } from "./view";
@@ -44,20 +45,44 @@ let title = true,
   focus: Person | Site | undefined;
 let message = "",
   until = 0;
+let replacingWorld = false;
 let shownWelcome = s.realm?.welcomeCrate;
 function say(text: string) {
   message = text;
   until = performance.now() + 3200;
 }
 function persist() {
-  if (!title && !save(s)) say("Sauvegarde locale indisponible");
+  if (!title && !replacingWorld && !save(s))
+    say("Sauvegarde locale indisponible");
 }
-function tap(q: Point, pick?: Person | Site, inspectOnly?: Site) {
-  if (!title && el("main").hidden) {
-    el("main").hidden = false;
+function replaceWorld(next: State): boolean {
+  if (replacingWorld) return true;
+  if (!save(next)) return false;
+  // The old document can still render and receive pagehide during navigation.
+  replacingWorld = true;
+  history.replaceState(
+    null,
+    "",
+    location.pathname + location.search + "#nouvelle",
+  );
+  location.reload();
+  return true;
+}
+const landTargetHint = "Visez la terre ferme";
+function tap(q: Point | undefined, pick?: Person | Site, inspectOnly?: Site) {
+  if (title) return;
+  if (el("main").hidden) {
+    if (q) el("main").hidden = false;
     return;
   }
-  if (title || pause || dialog.open) return;
+  if (pause || dialog.open) return;
+  if (!q) {
+    if (power >= 0) {
+      say(landTargetHint);
+      hud();
+    }
+    return;
+  }
   if (power !== -1) {
     const point = pick ?? q;
     if (power === 6 && height(s.seed, point.x, point.z) >= 0.1) {
@@ -115,7 +140,7 @@ function castAt(spell: number, point: Point) {
         ? "Visez un groupe d’habitants"
         : spell === 2 && s.food >= 70 + 70 * s.level
           ? "Grenier plein"
-          : "Visez la terre ferme",
+          : landTargetHint,
     );
     hud();
     return;
@@ -162,7 +187,7 @@ el("#new").onclick = () => {
   ]);
 };
 type ModalAction = [label: string, run: () => void, disabled?: boolean];
-type ModalLead = { text: string; action: ModalAction };
+type ModalLead = { text?: string; action: ModalAction };
 let ignoreOpeningTap = false;
 dialog.addEventListener(
   "pointerdown",
@@ -219,9 +244,12 @@ function modal(
     return b;
   };
   if (lead) {
-    const introduction = document.createElement("p");
-    introduction.textContent = lead.text;
-    article.prepend(introduction, actionButton(lead.action));
+    article.prepend(actionButton(lead.action));
+    if (lead.text) {
+      const introduction = document.createElement("p");
+      introduction.textContent = lead.text;
+      article.prepend(introduction);
+    }
   }
   for (const action of actions) article.append(actionButton(action));
   const close = el("#close") as HTMLButtonElement;
@@ -530,6 +558,7 @@ el("aside").onclick = () => {
   hud();
 };
 const atlas = navigation(s, game, {
+  replaceWorld,
   pause: () => pause,
   speed: () => speed,
   toggle: () => el("#pause").click(),
@@ -895,6 +924,9 @@ function openResource(index: number) {
           : "Préparer le pouvoir de la prière",
         wish.i,
       );
+    // Keep the requested prayer reachable even when the explanation scrolls.
+    const action = actions.shift();
+    return modal(labels[index], detail, actions, false, action && { action });
   }
   modal(labels[index], detail, actions);
 }

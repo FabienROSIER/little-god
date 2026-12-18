@@ -78,6 +78,36 @@ test("Le même village explique une pénurie réelle et la révolte qui suit l�
       path: "captures/premiere-colonie-apres-revolte.png",
       animations: "disabled",
     });
+    // Chromium's system-ui maps to fonts with different widths across hosts.
+    // Use a wider substitute even when the host happens to fit on one line.
+    await page.addStyleTag({
+      content: '#atlas #dispatch { font-family: "DejaVu Sans", monospace; }',
+    });
+    for (const viewport of [
+      { width: 320, height: 800 },
+      { width: 640, height: 360 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect(notice).toHaveText(
+        "Miel · Révolte (pénurie). Route fermée.",
+      );
+      const size = await notice.evaluate((node) => ({
+        scrollWidth: node.scrollWidth,
+        clientWidth: node.clientWidth,
+        scrollHeight: node.scrollHeight,
+        clientHeight: node.clientHeight,
+      }));
+      expect(size.scrollWidth, JSON.stringify(size)).toBeLessThanOrEqual(
+        size.clientWidth,
+      );
+      expect(size.scrollHeight, JSON.stringify(size)).toBeLessThanOrEqual(
+        size.clientHeight,
+      );
+    }
+    await notice.tap();
+    await expect(
+      page.getByRole("dialog", { name: "Journal de bord" }),
+    ).toContainText("Miel · Révolte (pénurie). Route fermée.");
     expect(errors).toEqual([]);
   } finally {
     await page.close();

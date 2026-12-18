@@ -10,7 +10,7 @@ import { height, type Point } from "./world";
 export function view(
   s: State,
   canvas: HTMLCanvasElement,
-  tap: (q: Point, p?: Person | Site, inspectOnly?: Site) => void,
+  tap: (q: Point | undefined, p?: Person | Site, inspectOnly?: Site) => void,
   reportDebris: (status: DebrisStatus) => void,
 ) {
   const renderer = new T.WebGLRenderer({
@@ -190,7 +190,8 @@ export function view(
       camera,
     );
     const hit = ray.intersectObject(ground)[0];
-    if (!hit) return;
+    // Visible water extends past the terrain used for aiming.
+    if (!hit) return tap(undefined);
     let pick: Site | Person | undefined,
       best = 1;
     for (const v of [...s.people, ...s.sites]) {
