@@ -343,6 +343,14 @@ function updateFoodShortage(r: Realm, l: Land) {
 }
 export const hostile = (f: Fleet) =>
   f.mission === "raid" || f.mission === "attack";
+/** Align a pact's warning with the exact fleets the ceasefire will remove. */
+export function pactCancelsFleet(r: Realm, f: Fleet, rival: number) {
+  return (
+    hostile(f) &&
+    ((f.god === rival && r.lands[f.to].owner === 0) ||
+      (f.god === 0 && r.lands[f.to].owner === rival))
+  );
+}
 export function warning(r: Realm) {
   return r.ships.find((f) => f.mission === "raid" && r.lands[f.to].owner === 0);
 }
@@ -415,7 +423,7 @@ export function colonyDefenseAdvice(
   r: Realm,
   f: Fleet,
   actions: readonly Order[],
-): { action?: "build" | "defend" | "shield"; text: string } | undefined {
+): { action?: "build" | "defend" | "grace" | "shield"; text: string } | undefined {
   if (
     !l.id ||
     !l.known ||
@@ -444,6 +452,11 @@ export function colonyDefenseAdvice(
       action: "defend",
       text: "À forces actuelles, les Renforts suffisent.",
     };
+  if (
+    available("grace") &&
+    resistance(l, r, { ...f, intervention: "grace" }).repelled
+  )
+    return { action: "grace", text: "À forces actuelles, Grâce suffit." };
   if (
     available("shield") &&
     resistance({ ...l, shield: r.time + shieldDuration }, r, f)
@@ -1263,14 +1276,7 @@ export function orders(s: State, id: number) {
           () => {
             r.pacts.push(l.owner);
             r.pressure = Math.max(0, (r.pressure ?? 0) - 1);
-            r.ships = r.ships.filter(
-              (f) =>
-                !hostile(f) ||
-                !(
-                  (f.god === l.owner && r.lands[f.to].owner === 0) ||
-                  (f.god === 0 && r.lands[f.to].owner === l.owner)
-                ),
-            );
+            r.ships = r.ships.filter((f) => !pactCancelsFleet(r, f, l.owner));
           },
           s.level < 5
             ? "Village niveau 5"
@@ -1386,7 +1392,7 @@ export function orders(s: State, id: number) {
   if (!id) {
     miracle(
       "tide",
-      "Marées · navires accélérés",
+      "Marées · accélère tes prochains départs",
       6,
       35,
       () => (r.tide = r.time + 900),

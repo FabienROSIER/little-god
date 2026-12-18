@@ -7,6 +7,7 @@ import { deliveryMotion, parcelPose } from "./delivery-motion";
 import { WIND_CUE_LIFE, windStrokes } from "./wind-motion";
 import type R from "@dimforge/rapier3d-compat";
 import { impactRadius, SITE_AREA } from "./spell-area";
+import { stillRain, type RainSample } from "./rain-pose";
 const colors = [0xa9faff, 0xaff44a, 0xff9834, 0xffe674, 0xe6fcff, 0xff6524];
 export type DebrisStatus = "loading" | "ready" | "fallback";
 export function effects(
@@ -22,7 +23,8 @@ export function effects(
       age: number;
       ring: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
       footprint: boolean;
-      rain?: { x: number; z: number; ground: number }[];
+      rain?: RainSample[];
+      restingRain?: ReturnType<typeof stillRain>;
     }[] = [];
   const gusts: { q: Point; age: number }[] = [];
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -468,6 +470,13 @@ export function effects(
             0.39,
             0.17,
           );
+      if (e.rain && reduced.matches) {
+        e.restingRain ??= stillRain(e.rain);
+        const width = Math.max(0.055, Math.min(0.1, worldPerPixel * 1.05));
+        for (const { x, y, z } of e.restingRain)
+          particles.put("light", colors[0], x, y, z, width, 0.4, 0.064);
+        continue;
+      }
       for (let k = 0; k < (e.rain?.length ?? 54); k++) {
         const u = (k * 0.373 + a * 0.92) % 1;
         const r = (k % 13) / 5;

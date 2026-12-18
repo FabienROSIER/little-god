@@ -90,6 +90,28 @@ export function refugeConvoy(w: Winter) {
       return { id, departure };
   }
 }
+export function refugeReplayHint(w: Winter) {
+  const served = w.refuge;
+  if (
+    w.phase !== "lost" ||
+    !served ||
+    w.t !== 900 ||
+    !w.heat ||
+    !w.hearts ||
+    served.length >= REFUGE_TARGET
+  )
+    return "";
+  const missed = convoys.find((_, id) => !served.includes(id));
+  return missed
+    ? "Au prochain essai, réserve " +
+        REFUGE_WOOD +
+        " bois pour le convoi de " +
+        missed[0] / 10 +
+        " à " +
+        missed[1] / 10 +
+        " s."
+    : "";
+}
 export function winterAction(
   w: Winter,
   action: "feed" | "guard" | "chop" | "snow" | "deliver",

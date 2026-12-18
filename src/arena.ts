@@ -7,6 +7,7 @@ import {
   winterRecord,
   nextRefugeArrival,
   refugeConvoy,
+  refugeReplayHint,
   refugeRules,
   REFUGE_TARGET,
   REFUGE_WOOD,
@@ -24,6 +25,7 @@ import {
   mirrorAward,
   mirrorLink,
   mirrorRemaining,
+  nightReplayAdvice,
   MIRROR_TARGET,
   relics,
   slots,
@@ -35,6 +37,8 @@ import {
 import { effect, powers, tick, type State } from "./sim";
 import type { view } from "./view";
 import { tone } from "./audio";
+import { announceDawnIssue, redeemDawn } from "./dawn";
+import { save } from "./save";
 
 const $ = (id: string) => document.getElementById(id)!;
 const colors = ["#73e1ff", "#89ffc2", "#f4acff", "#ffbf71"];
@@ -87,7 +91,7 @@ export function arena(
   s: State,
   game: ReturnType<typeof view>,
   paths: string[],
-  returnHome: () => void,
+  returnHome: (alreadySaved: boolean) => void,
 ) {
   let frost: Winter | undefined,
     run: Trial | undefined,
@@ -196,7 +200,7 @@ export function arena(
     markers.clear();
     $("rifts").replaceChildren();
   }
-  function leave() {
+  function leave(alreadySaved?: true) {
     resetWinter();
     run = undefined;
     world = undefined;
@@ -205,7 +209,7 @@ export function arena(
     $("arena").hidden = true;
     $("main").hidden = false;
     game.fx.clear();
-    returnHome();
+    returnHome(alreadySaved === true);
     (villageControl ?? $("trials")).focus({ preventScroll: true });
     villageControl = null;
   }
@@ -226,36 +230,22 @@ export function arena(
     $("arena").hidden = false;
   }
   function applyDawn() {
-    if (!profile.dawns) return;
-    profile.dawns--;
-    if (!write(profile)) {
-      profile.dawns++;
-      return;
-    }
-    s.dry = 0;
-    s.energy = 100;
-    s.recovery = s.t;
-    s.food = Math.min(70 + s.level * 70, s.food + 40);
-    for (const b of s.sites) {
-      b.fire = 0;
-      b.ruinsUntil = s.t;
-    }
-    for (const p of s.people) {
-      p.hunger = 0;
-      p.bless = 350;
-    }
-    s.log.unshift("Aube · Feux éteints et peuple béni");
-    s.log.length = Math.min(8, s.log.length);
-    leave();
+    const issue = redeemDawn(s, profile, write, save);
+    if (issue) return issue;
+    leave(true);
     game.fx.burst(3, { x: 0, z: 0 });
     tone(990);
+  }
+  function applyDawnFromArena() {
+    const issue = applyDawn();
+    if (issue) announceDawnIssue(card, issue);
   }
   function victoryRelief(
     win: boolean,
     stored: boolean,
   ): [string, () => void][] {
     return canUseVictoryDawn(s, win, stored, profile.dawns)
-      ? [["Secourir le village · utiliser 1 Aube", applyDawn]]
+      ? [["Secourir le village · utiliser 1 Aube", applyDawnFromArena]]
       : [];
   }
   function previewWinter(
@@ -315,7 +305,7 @@ export function arena(
     if (profile.dawns)
       actions.push([
         "Aube ×" + profile.dawns + " · Restaurer le village",
-        applyDawn,
+        applyDawnFromArena,
       ]);
     const marks = [1, 2, 4].map((i) => (profile.medals & i ? "★" : "☆"));
     actions.push(
@@ -490,8 +480,9 @@ export function arena(
       profile.daily = 0;
     }
     const category = t.daily ? "daily" : t.hard ? "hard" : "record";
-    const high = t.score > profile[category];
-    profile[category] = Math.max(profile[category], t.score);
+    const previousRecord = profile[category];
+    const high = t.score > previousRecord;
+    profile[category] = Math.max(previousRecord, t.score);
     const previous = profile.medals;
     if (win) {
       profile.wins++;
@@ -517,7 +508,9 @@ export function arena(
             "/3 · À utiliser dans les Chroniques du village"
           : t.rifts.some((r) => r.boss)
             ? "Le gardien a frappé. Garde de l’énergie pour ses cinq sceaux ou plus."
-            : "Ton village est intact. Essaie une autre stratégie.") +
+            : t.wave < 3
+              ? nightReplayAdvice(t.score, previousRecord)
+              : "Ton village est intact. Essaie une autre stratégie.") +
         (previous !== profile.medals
           ? profile.medals === 7
             ? "\n♛ Couronne solaire débloquée !"
@@ -878,6 +871,7 @@ export function arena(
           profile[category] = winterRecord(w, profile[category]);
           const stored = write(profile);
           const relief = victoryRelief(win, stored);
+          const replayHint = refugeReplayHint(w);
           menu(
             w.refuge && !profile.refuge
               ? "RECORD À VALIDER EN GAGNANT"
@@ -890,7 +884,7 @@ export function arena(
                 ? "Le feu a gagné"
                 : !w.heat
                   ? "Le foyer s’est éteint"
-                  : "Le refuge manque de bois",
+                  : "Ravitaillement incomplet",
             score +
               (w.refuge && !win ? " points · hors record · " : " points · ") +
               w.saved +
@@ -898,6 +892,7 @@ export function arena(
               (w.refuge
                 ? " · " + w.refuge.length + "/" + REFUGE_TARGET + " livraisons"
                 : "") +
+              (replayHint ? "\nLe foyer a tenu. " + replayHint : "") +
               (earnedDawn && stored
                 ? relief.length
                   ? " · Aube gagnée : secours immédiat ou mise en réserve"

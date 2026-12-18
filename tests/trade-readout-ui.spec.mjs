@@ -123,7 +123,10 @@ for (const legacy of [false, true]) {
         await expect(panel).not.toContainText("Prochaine caisse");
         await page.locator("#land-0").tap();
         await expect(panel).toContainText("Routes commerciales · 1");
-        await expect(panel).not.toContainText("Sylve");
+        await expect(panel).not.toContainText(/Sylve · 12 bois et 3 or · dans/);
+        await expect(panel).toContainText(
+          "Caisse reçue · Sylve : +12 bois · +3 or",
+        );
         await testInfo.attach("capital après la réception", {
           body: await page.screenshot(),
           contentType: "image/png",
